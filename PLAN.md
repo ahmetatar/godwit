@@ -44,6 +44,8 @@ for the projects that use it.
 | The run ends when the pull request's CI has passed: the agent waits for it and fixes what fails. | human |
 | The thinnest whole loop is built first; other parts wait until a real run needs them. | human |
 | No `bin/` directory: claude.ai does not install a plugin that has one. | design |
+| Pull request previews are a separate, loosely coupled plugin that adds a workflow to the project's CI. | human |
+| godwit does not know the preview plugin: they meet only on GitHub. `next` waits for every required check. | design |
 
 What follows from approval by merge: every human decision is a merge, so nothing depends on a command typed in one session.
 A spec is approved when its `lock.json` is on the remote base branch. Changing an approved spec is a new spec pull
@@ -168,13 +170,14 @@ missing in a Project's thread. A thin one can call the same `next` later, if nee
 3. the AC tests of this feature and of every finished one pass, ui-verify's measurements among them
 4. every AC has a passing verdict for this code, made on it or carried over to it; those for a person are listed
 
-The run does not end when the pull request opens. `next` goes on:
+The run does not end when the pull request opens. `next` waits for every check the base branch requires, `check` and any
+the project adds, and goes on:
 
 | CI | `next` says |
 |---|---|
 | running | wait: the CLI asks GitHub (`gh api`) until there is a result. No agent works meanwhile |
 | failed | fix, verify, let the evaluator judge the diff, push to the same pull request |
-| failed after 3 fixes | `blocked`. The CLI counts the failed runs on GitHub, so no counter is kept |
+| failed after 3 fixes | `blocked`. The CLI counts the failed results on GitHub, so no counter is kept |
 | no result in time, or GitHub does not answer | the human's, and not counted as a failure |
 | passed | the run is over; the human merges |
 
@@ -182,6 +185,45 @@ The wait runs in the foreground, in calls shorter than the shell's time limit: a
 and a background process is lost with it.
 
 Not Claude Code's own auto-fix: it needs the Claude GitHub App, knows nothing of the limit, and is not there locally.
+
+## Previews: a plugin of its own
+
+The human often merges with the computer off, so a UI pull request needs an address that opens on a phone. A separate
+plugin and npm package, in its own repository, deploys each pull request. It is written anew from
+[acproof-preview](https://github.com/ahmetatar/acproof-preview), which is temporary.
+
+godwit's setup does not mention it and godwit's code does not call it. The two meet only on GitHub:
+
+- **In:** the project's check workflow passed on a pull request. Its name is a setting, so a project without godwit can
+  use the plugin too.
+- **Out:** the address on the pull request, and a commit status `preview`.
+- **Settings:** a file of its own, outside `lock.json`, so it can be added after the first approved spec.
+
+**Setup.** The docs name no hook that runs when a plugin is installed, so installing alone cannot write to the
+repository. The plugin's setup skill asks for the platform and the made-up data a preview starts with, writes the
+workflow and the `deploy` and `destroy` scripts, and opens a pull request. Merging it turns previews on; the human puts
+the platform's credentials on GitHub. The check workflow is not touched. CI runs the package at an exact version.
+
+**At the end of a run.** The pull request already lists the ACs only a person can check, with the steps and the expected
+result. The preview adds where to try them; merging signs them off, so there is no "tested" command.
+
+| From acproof-preview | |
+|---|---|
+| the `deploy` and `destroy` contract, the check that the address answers, the platform recipes | kept |
+| acproof's sdk, `config.json`, `ext add`, the notes | out: nothing ties it to godwit or acproof |
+| `preview tested`, the 48 hours and the new deploy after them | out: a preview goes when its pull request closes, and a nightly sweep takes down what was left |
+| `release` | out: production is another job |
+| `gh pr` | `gh api` REST calls |
+| one deploy job | two: the one that runs the pull request's code never holds a token that can write to GitHub |
+
+The preview credentials cannot reach production, and a preview never uses production's data: `deploy` runs the pull
+request's own code.
+
+A project that makes `preview` a required check has the agent fix a failed deploy like any failed check. The price: an
+outage of the platform can use up the 3 fixes. Not required, a failed deploy is only shown on the pull request.
+
+Proof: in a sample web project without godwit, a pull request gets an address that is updated by a new commit and gone
+after the merge. In one with godwit and `preview` required, a deploy that fails is fixed by the run.
 
 ## State
 
