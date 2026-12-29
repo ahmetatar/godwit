@@ -129,13 +129,13 @@ a Project's cloud thread.
 
 | # | Question | If not | Local | Cloud | Thread |
 |---|---|---|---|---|---|
-| 1 | Do the plugin's hooks run? | rules hold only in CI and as instructions | yes | | |
-| 2 | Do they run for a workflow's agents, and can they refuse a call? | the same, for the builder | yes, both | | |
-| 3 | Does the plugin's workflow load? | setup copies it into the repository | yes | | |
-| 4 | Can the workflow start the plugin's own agents? | the prompts move into the script | yes | | |
-| 5 | Do agents reach the plugin's files by path? | the CLI is copied into the repository | yes | | |
-| 6 | Can it push a branch? | no durable state: the design fails | yes (a local bare remote) | | |
-| 7 | Do GitHub REST calls work, and as whom? | pull requests need another way | yes, as the user | | |
+| 1 | Do the plugin's hooks run? | rules hold only in CI and as instructions | yes | yes | |
+| 2 | Do they run for a workflow's agents, and can they refuse a call? | the same, for the builder | yes, both | open: no Workflow tool | |
+| 3 | Does the plugin's workflow load? | setup copies it into the repository | yes | open: no Workflow tool | |
+| 4 | Can the workflow start the plugin's own agents? | the prompts move into the script | yes | open: no Workflow tool | |
+| 5 | Do agents reach the plugin's files by path? | the CLI is copied into the repository | yes | yes, from the main session | |
+| 6 | Can it push a branch? | no durable state: the design fails | yes (a local bare remote) | open: no repository attached | |
+| 7 | Do GitHub REST calls work, and as whom? | pull requests need another way | yes, as the user | open: no repository attached | |
 | 8 | After the VM is gone, what is left, and does a relaunched run reuse results? | only git counts, as planned | not applicable | | |
 
 Local run: 2026-12-29, Claude Code 2.1.358. It also showed two things the hooks of step 3 have to allow for:
@@ -144,3 +144,11 @@ Local run: 2026-12-29, Claude Code 2.1.358. It also showed two things the hooks 
   let that turn end.
 - UserPromptSubmit fires again when the workflow's result comes in, without the human typing. It does not prove that a
   human acted, one more reason why an approval is a merge.
+
+First cloud run: 2026-12-29, in a session without a repository. It had no Workflow tool. The likely cause is the Pro plan,
+where workflows are off by default, and a cloud session does not read the user's settings. On a Mac, without the user's
+settings, `"enableWorkflows": true` in the project's `.claude/settings.json` brings the tool and the plugin's workflow
+back. This repository now has it; the next cloud run shows whether it is enough there.
+
+If a Project's threads do not read that setting, the main session runs the same loop with plain agents. State, CLI and
+verifiers stay as they are, but a hook then has to guard what the evaluators are told.
