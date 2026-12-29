@@ -1,0 +1,146 @@
+# godwit: plan
+
+A Claude Code plugin for agents that work for hours or days without a human in between. "Done" is settled before the
+work starts, checked by code and by agents that did not write it, and the work survives the loss of any session.
+
+The bar-tailed godwit makes the longest known non-stop flight of any bird.
+
+godwit succeeds [acproof](https://github.com/ahmetatar/acproof): a new repository and one plugin. acproof stays as it is
+for the projects that use it.
+
+## Goals
+
+- Works in Claude Code cloud sessions and Projects, and the same way on a local machine.
+- Tasks that run for hours or days.
+- No drift and no lost work: after a compaction, a lost VM or a usage limit, the next agent goes on from the last
+  pushed slice towards the same locked goal.
+- Hooks only enforce rules. They do not drive the process.
+- One plugin for every project; each project states its own quality policy, commands and standards in `ARCHITECTURE.md`.
+- Backend and web UI projects. No iOS.
+- Work the cloud cannot do is handed to a local machine, and its evidence comes back.
+
+## Decisions
+
+| Decision | By |
+|---|---|
+| A human approves a spec by merging its pull request. A rule keeps the agent from merging; approvals are not signed. | human |
+| New repository, one plugin, no extension system. | human |
+| The name is `godwit`. The npm name `godwit` is taken, so a published package needs another (scoped) name. | human |
+| The workflow is the engine, git is the memory. | design |
+| State is computed from files, never stored. | design |
+| No `bin/` directory: claude.ai does not install a plugin that has one. | design |
+
+What follows from the first one: every human decision is a merge, so nothing depends on a command typed in one session.
+A spec is approved when its `lock.json` is on the remote base branch. Changing an approved spec is a new spec pull
+request. Acceptance criteria (ACs) only a person can check are listed at the top of the feature's pull request, and
+merging it signs them off.
+
+## Layers
+
+| Layer | Does |
+|---|---|
+| Project and an hourly scheduled task | gives each feature a thread; restarts work that stopped |
+| Workflow, one run per feature | build, verify, evaluate, fix |
+| CLI | computes the state, runs gates and tests, checks locks; the only one that says "done" |
+| Agents | builder, AC evaluator, UI verifier, standards reviewer, diagnostician |
+| Hooks | refuse: edits to locked files, merging, leaving an active run unfinished |
+| CI | holds every rule again, also where no hook ran |
+| Mods | display only (a status pane); never a rule or state; not in the first version |
+
+A workflow script has no file system or shell, takes no input while it runs and does not go on by itself after its
+session ends. So one run covers one feature, may die at any point, and a new one starts from what `status` reads in git.
+
+The script starts the evaluators with a fixed prompt, so the builder never words what its judge is told.
+
+## State
+
+```
+ARCHITECTURE.md             the project's policy (locked after the first approved spec)
+docs/features/PLAN.md       features and their dependencies
+docs/features/<id>/
+  spec.md                   ACs                                               (locked)
+  lock.json                 hashes of the spec, its tests and the gates       (written by the CLI)
+  decisions.md              decision, reason, rejected option; only added to
+  evidence/                 test results and verdicts, per commit             (written by the CLI)
+  handoff.md                what a local machine has to run                   (written by the CLI)
+```
+
+`status <id>` says who can move a feature on:
+
+| Exit | Meaning |
+|---|---|
+| 0 | done for exactly this code |
+| 1 | the agent can move it on |
+| 2 | only a human can |
+| 3 | only a local machine can |
+
+- Nothing needed later lives in `.git/`, in a session or on one machine.
+- Every slice is committed and pushed. At most the slice under way is lost.
+- Every agent starts with a fresh context and reads its goal from the locked spec. The main session only starts the
+  workflow and reads its result.
+- A usage limit or a lost VM is `interrupted`: not a failure, and not counted as an attempt.
+- The same failure twice starts the diagnostician. If that does not solve it, the feature is `blocked`, with the decision
+  it needs written down, and the run goes on to the next feature.
+
+## ARCHITECTURE.md
+
+Filled at setup with the human, read by the CLI:
+
+- kind of project (backend or UI), layers and what may depend on what
+- gates (build, lint, tests), test roots, how one test file is run
+- quality policy: the rules the standards reviewer may block on. It has to cite one; anything else is a note
+- how to start, exercise and stop the product
+- what the cloud cannot do here (VPN, internal services, special hardware)
+
+## Local handoff
+
+Each AC and gate runs in `cloud` (the default) or `local`. When only local ones are left the feature is at exit 3 and
+`handoff.md` names the commit, the commands and the expected results. A local session runs them, commits the evidence and
+pushes; the cloud goes on. While the computer is awake, a Project can also run the thread there through Remote Control.
+
+## From acproof
+
+- **Kept:** tests written before the code and seen failing, locked ACs and tests, the approved test roots swapped in for
+  a run, an independent evaluator, property ACs, overrules as examples for the evaluator, the CI check, ui-verify, the
+  backend and web stack contracts.
+- **Dropped:** iOS, the ledgers in `.git/`, the Stop hook as the loop, the extension system (`ui` and `pr` move into the
+  core), `bin/`, `gh pr` (the cloud's GitHub proxy blocks GraphQL; `gh api` REST calls work).
+- **Open:** acproof-design (the locked design system) comes in with step 5 or stays out.
+
+## Steps
+
+Each step ends with its proof, and the next one starts after it.
+
+1. **Cloud probe.** Measure what the docs do not say (table below).
+   Proof: every row has a measured answer, and this plan is changed where one contradicts it.
+2. **Core.** `ARCHITECTURE.md` and its parser, spec, lock, `status`, `verify`, `check`, the CI job.
+   Proof: a sample backend feature goes from spec to done with scripted agents, and every exit code is tested.
+3. **One feature, unattended.** The workflow, its agents, the hooks.
+   Proof: a run killed in the middle is finished by a new session in a fresh clone.
+4. **Projects.** Threads side by side, the scheduled task, the local handoff.
+   Proof: two features in parallel, one with a local AC, end in two pull requests without a human in between.
+5. **UI.** ui-verify and the UI verifier, the web stack contracts. A status mod if it is still missed.
+   Proof: a sample web feature whose design mismatch is found and fixed by the run.
+
+## Step 1: what to measure
+
+Plugin: [`spikes/cloud-probe`](spikes/cloud-probe). "Local" is `claude -p` on a Mac, "cloud" a cloud session, "thread"
+a Project's cloud thread.
+
+| # | Question | If not | Local | Cloud | Thread |
+|---|---|---|---|---|---|
+| 1 | Do the plugin's hooks run? | rules hold only in CI and as instructions | yes | | |
+| 2 | Do they run for a workflow's agents, and can they refuse a call? | the same, for the builder | yes, both | | |
+| 3 | Does the plugin's workflow load? | setup copies it into the repository | yes | | |
+| 4 | Can the workflow start the plugin's own agents? | the prompts move into the script | yes | | |
+| 5 | Do agents reach the plugin's files by path? | the CLI is copied into the repository | yes | | |
+| 6 | Can it push a branch? | no durable state: the design fails | yes (a local bare remote) | | |
+| 7 | Do GitHub REST calls work, and as whom? | pull requests need another way | yes, as the user | | |
+| 8 | After the VM is gone, what is left, and does a relaunched run reuse results? | only git counts, as planned | not applicable | | |
+
+Local run: 2026-12-29, Claude Code 2.1.358. It also showed two things the hooks of step 3 have to allow for:
+
+- The Stop hook fires while the workflow still runs in the background. The rule against leaving a run unfinished has to
+  let that turn end.
+- UserPromptSubmit fires again when the workflow's result comes in, without the human typing. It does not prove that a
+  human acted, one more reason why an approval is a merge.

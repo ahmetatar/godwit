@@ -1,0 +1,6 @@
+{
+  "name": "godwit-probe",
+  "version": "0.1.0",
+  "description": "Measures what a plugin can do in a cloud session or Project thread: hooks, workflows, agents, files, git. Throwaway.",
+  "author": { "name": "Ahmet Atar", "url": "https://github.com/ahmetatar" }
+}
