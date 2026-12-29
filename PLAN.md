@@ -2,7 +2,7 @@
 
 A Claude Code plugin that builds one feature at a time in the cloud, with the human's computer off. The human is there at
 the start, to settle what "done" means, and at the end, to merge. In between a loop builds and checks the feature until
-code, and agents that did not write it, say it is done.
+code, and an agent that did not write it, say it is done.
 
 The bar-tailed godwit makes the longest known non-stop flight of any bird.
 
@@ -21,7 +21,9 @@ for the projects that use it.
 - Hooks only enforce rules. They do not drive the process.
 - One plugin for every project; each project states its own quality policy, commands and standards in `ARCHITECTURE.md`.
 - Backend and web UI projects. No iOS.
-- Work the cloud cannot do is handed to a local machine, and its evidence comes back.
+- What the cloud cannot check, the human checks before merging.
+- No token is spent twice on the same question: what code or an earlier round has settled, no agent checks again.
+- As few parts as the job needs. A part is added when a real run fails without it, not before.
 
 ## Decisions
 
@@ -32,11 +34,15 @@ for the projects that use it.
 | New repository, one plugin, no extension system. | human |
 | The name is `godwit`. The npm name `godwit` is taken, so a published package needs another (scoped) name. | human |
 | The CLI decides the next step, the main session carries it out, git is the memory. Dynamic workflows are optional. | human |
-| State is computed from files, never stored. | design |
+| State is computed from the files and the pull request's checks, never stored. | design |
 | A run never picks up the next feature: it ends done or `blocked`. The human starts each feature. | design |
 | Sequential is the default: of two features that touch the same screen or module, one depends on the other. | human |
 | Features and dependencies are in one `docs/features/PLAN.md`: what touches the same place shows only side by side. | design |
 | Merging another feature does not undo a verdict; CI proves the merged code with every feature's tests. | design |
+| Three agents: spec reviewer, builder, evaluator. | human |
+| The evaluator judges an AC again only when it failed or a fix can touch it, and never tests the tests. | human |
+| The run ends when the pull request's CI has passed: the agent waits for it and fixes what fails. | human |
+| The thinnest whole loop is built first; other parts wait until a real run needs them. | human |
 | No `bin/` directory: claude.ai does not install a plugin that has one. | design |
 
 What follows from approval by merge: every human decision is a merge, so nothing depends on a command typed in one session.
@@ -49,15 +55,15 @@ merging it signs them off.
 Nobody answers questions during the run, so every question is asked here. The human and the spec skill write the spec;
 its pull request can be merged when:
 
-- **Every AC says how it is checked:** by a test, a property, the UI verifier or a person, with a worked example. One
+- **Every AC says how it is checked:** by a test, a property, the evaluator or a person, with a worked example. One
   that only a person can check says why.
 - **Every AC test can tell right from wrong:** it fails on an assertion today, passes on a right stand-in and fails on
-  a wrong one.
+  a wrong one. This is settled here, once: the evaluator does not repeat it.
 - **A fresh spec reviewer has read it** and lists the assumptions nobody stated, ACs that contradict each other or
   another spec, existing behaviour the feature touches without an AC, and places where two builders could build
   different things. The human answers each one, or leaves it to the agent in writing.
 - **`preflight <id>` passed in the cloud environment the run will use:** the gates pass on the base, the product starts,
-  the services, secrets and network it needs are there, a push works. What only a local machine can do is listed now.
+  the services, secrets and network it needs are there, a push works. An AC the cloud cannot check is one for a person.
 
 Merging approves the spec. The human then starts a cloud session with the feature's id. Days may have passed since the
 merge: a secret can expire, the base can change. So the first step `next` names in a run is `preflight <id>` again, and
@@ -81,10 +87,10 @@ every feature's tests on it. A conflict needs the human to start the agent again
 
 ## The end
 
-The run ends with a pull request, which shows at the top:
+The run ends with a pull request whose CI has passed. It shows at the top:
 
 - each AC with its evidence
-- the ACs only a person or a local machine can check
+- the ACs only a person can check, with the commit, the steps and the expected result
 - the choices the agent made that the spec left open (from `decisions.md`)
 - for a `blocked` feature, a draft with the one decision it needs
 
@@ -95,34 +101,87 @@ The run ends with a pull request, which shows at the top:
 | Cloud session | one per feature, started by the human |
 | Main session | the driver: asks `next`, starts the agent it names, asks again |
 | CLI | computes the state, names the next step, runs gates and tests, checks locks; the only one that says "done" |
-| Agents | spec reviewer, builder, AC evaluator, UI verifier, standards reviewer, diagnostician |
-| Hooks | refuse: edits to locked files, merging, an evaluator started out of order or with other words than `next` gave, leaving an active run unfinished |
-| CI | holds every rule again, also where no hook ran |
+| Agents | spec reviewer; builder; evaluator, which checks what the product does, screens included, and the quality policy |
+| Hooks | refuse three things: edits to locked files, merging, leaving an active run unfinished |
+| CI | holds every rule again, also where no hook ran; runs no agent |
 | Mods | display only (a status pane); never a rule or state; not in the first version |
 
 ## The loop
 
-`next <id>` reads the state in git and prints the one step to take now: which agent to start, with its exact prompt, or
-which command to run. Order, limits and the rules for a stuck feature are code in the CLI, tested like any other code.
+`next <id>` reads the state in git and prints the one step to take now: which agent to start, or which command to
+run. Order, limits and the rules for a stuck feature are code in the CLI, tested like any other code.
 
 The main session can try to break the order, but gets nowhere with it:
 
 | It | Then |
 |---|---|
-| starts the evaluator before the tests passed | the hook refuses: no passing evidence for this commit |
+| starts the evaluator before the tests passed | the CLI refuses its verdicts: no passing evidence for this commit |
 | skips the evaluator and says "done" | `status` exits 1 and CI fails the pull request |
-| changes code after the verdict | the evidence is for another commit; it verifies again |
+| changes code after the verdict | the evidence is for another commit; the tests run again and the evaluator judges the change |
 | stops in the middle | the Stop hook sends it back; after a lost session a new one asks `next` |
 
 The hooks are a brake, not a wall: the wall is CI.
 
+The evaluator's instructions are in its agent definition, and the main session gives it only the feature's id. Nothing
+stops the main session from adding words of its own; that is accepted.
+
+### What the evaluator does
+
+In four build sessions with acproof the evaluator took 14 to 26% of the tokens. Two things there were waste, and are out:
+
+- **It does not test the tests.** acproof's evaluator broke a copy of the product for each AC to see whether the test
+  noticed. Here the stand-ins settled that before the spec was approved. The evaluator does not run the AC tests again
+  either; it tries what they do not: other inputs, other orders of events, the running product.
+- **It does not judge everything again after a fix.** In `book-room` one AC of 19 failed, and the second round judged all
+  19 again for as many tokens as the first. Here, after any change to the code:
+  1. The CLI runs every gate and AC test on the new commit. That costs no tokens.
+  2. The CLI gives the evaluator the ACs that failed and the diff since its last verdicts.
+  3. The evaluator judges those ACs, and any other the diff can touch. For the rest it records that the diff cannot touch
+     them, and their verdicts carry over to the new commit, with the commit they were made on.
+
+What the second can miss: a fix that breaks another AC in a way neither its test nor the evaluator's reading of the diff shows.
+
+Every model call sends the whole context again: that was 83% of the first `book-room` evaluation's 515 thousand tokens.
+So the evaluator also starts small:
+
+- **A short report.** A test that passed is one line. Only one that failed brings its output.
+- **A narrow input.** The CLI gives it the spec, the feature's diff and a list of what each AC test tries. It opens other
+  files only when a doubt needs them, not all of them first.
+- **Few tools.** Its agent definition allows only the tools it uses, so the others are not in its context.
+
 A fault the evaluator finds becomes a test first and is fixed second, so CI goes on checking it after the merge.
 
-Rounds are limited per AC and per feature, so a loop that gets nowhere ends as `blocked`.
+Two rules end a loop that gets nowhere, both as `blocked`, with the decision it needs written down:
+
+- the feature used up its rounds. A round is a failed result in `evidence/`, so a usage limit or a lost VM costs none
+- a failure came back after a fresh builder, given its output, had tried to fix it
 
 Why not a dynamic workflow as the driver: its script sees no files or exit codes, and "done" rests on both. It was also
-missing in a Project's thread. If the main session strays often in practice, a thin workflow can call the same `next`.
-For wide parallel work (a large migration) one can be added later.
+missing in a Project's thread. A thin one can call the same `next` later, if needed.
+
+## CI and the pull request
+
+`check` is one required check on the base branch. It passes when, on the pull request merged with the base:
+
+1. the spec, its tests and the gates are as approved (`lock.json`)
+2. the gates pass: build, lint, unit tests
+3. the AC tests of this feature and of every finished one pass, ui-verify's measurements among them
+4. every AC has a passing verdict for this code, made on it or carried over to it; those for a person are listed
+
+The run does not end when the pull request opens. `next` goes on:
+
+| CI | `next` says |
+|---|---|
+| running | wait: the CLI asks GitHub (`gh api`) until there is a result. No agent works meanwhile |
+| failed | fix, verify, let the evaluator judge the diff, push to the same pull request |
+| failed after 3 fixes | `blocked`. The CLI counts the failed runs on GitHub, so no counter is kept |
+| no result in time, or GitHub does not answer | the human's, and not counted as a failure |
+| passed | the run is over; the human merges |
+
+The wait runs in the foreground, in calls shorter than the shell's time limit: a cloud VM pauses when its session is idle,
+and a background process is lost with it.
+
+Not Claude Code's own auto-fix: it needs the Claude GitHub App, knows nothing of the limit, and is not there locally.
 
 ## State
 
@@ -133,8 +192,7 @@ docs/features/<id>/
   spec.md                   ACs                                               (locked)
   lock.json                 hashes of the spec, its tests and the gates       (written by the CLI)
   decisions.md              decision, reason, rejected option; only added to
-  evidence/                 test results and verdicts, per commit             (written by the CLI)
-  handoff.md                what a local machine has to run                   (written by the CLI)
+  evidence/                 test results and verdicts, failed ones too, per commit (written by the CLI)
 ```
 
 `status <id>` says who can move a feature on:
@@ -144,17 +202,21 @@ docs/features/<id>/
 | 0 | done for this code |
 | 1 | the agent can move it on |
 | 2 | only a human can |
-| 3 | only a local machine can |
 
-- Bringing the base into the branch without a conflict keeps the verdicts. Any other change to the code after them needs
-  a new verification.
+- Bringing the base into the branch without a conflict keeps the verdicts. After any other change to the code the tests
+  run again and the evaluator judges what the change can touch.
 - Nothing needed later lives in `.git/`, in a session or on one machine.
 - Every slice is committed and pushed. At most the slice under way is lost.
 - Every agent starts with a fresh context and reads its goal from the locked spec. The main session only follows
   `next` and reads short results, so a compaction loses nothing that matters.
-- A usage limit or a lost VM is `interrupted`: not a failure, and not counted as an attempt.
-- The same failure twice starts the diagnostician. If that does not solve it, the feature is `blocked`, with the decision
-  it needs written down, and the run ends.
+
+## Moving a run
+
+The state is in git, so any session, cloud or local, goes on from the last push: check the branch out and run `next <id>`.
+
+- **Cloud to terminal, with the conversation:** `claude --teleport`. It makes a copy, so the cloud session is stopped first;
+  otherwise two sessions write to one branch.
+- **Terminal to cloud:** push, then `claude --cloud "<task>"`. The conversation stays behind; the run does not need it.
 
 ## ARCHITECTURE.md
 
@@ -162,15 +224,22 @@ Filled at setup with the human, read by the CLI:
 
 - kind of project (backend or UI), layers and what may depend on what
 - gates (build, lint, tests), test roots, how one test file is run
-- quality policy: the rules the standards reviewer may block on. It has to cite one; anything else is a note
+- quality policy: a rule a tool can check is a gate. The evaluator judges the rest, and blocks only when it can cite a
+  rule; anything else is a note
 - how to start, exercise and stop the product
-- what the cloud cannot do here (VPN, internal services, special hardware)
+- what the cloud cannot do here (VPN, internal services, special hardware), so its ACs are for a person
 
-## Local handoff
+## Left out until a run needs it
 
-Each AC and gate runs in `cloud` (the default) or `local`. When only local ones are left the feature is at exit 3 and
-`handoff.md` names the commit, the commands and the expected results. This belongs to the end: the human's local session
-runs them, commits the evidence and pushes. If one fails, the run goes on in the cloud.
+| Part | What does the job now | Add it when |
+|---|---|---|
+| UI verifier, standards reviewer | the evaluator | it misses faults a separate agent finds |
+| Diagnostician | a fresh builder with the failure's output | features end `blocked` that a diagnosis would have solved |
+| Hook on how the evaluator is started | its agent definition; the CLI refuses verdicts without evidence | the main session is seen steering it |
+| Local handoff (`handoff.md`, an exit code of its own) | an AC for a person | a project has local checks too many to do by hand |
+| Machinery for side by side | two sessions, the dependency check, GitHub's "up to date" rule | that is not enough for two real features |
+| Dynamic workflow | the main session follows `next` | it strays often, or a task is wide and parallel |
+| Projects | a cloud session | row 9 below shows a run does not go on after a usage limit |
 
 ## From acproof
 
@@ -188,20 +257,27 @@ Each step ends with its proof, and the next one starts after it.
 1. **Cloud probe.** Measure what the docs do not say (table below).
    Proof: every row has a measured answer for local and cloud, and this plan is changed where one contradicts it. The
    thread rows that need the Workflow tool stay open: the design no longer depends on it.
-2. **Core.** `ARCHITECTURE.md` and its parser, spec, lock, `status`, `next`, `verify`, `check`, the CI job.
-   Proof: a sample backend feature goes from spec to done with scripted agents, and every exit code is tested.
+2. **The thinnest whole loop.** Spec and lock, `next`, `status`, `verify`, `check` with its CI job, the driver skill,
+   the builder, the evaluator, the limit on rounds, the wait for CI, the hook against merging, and only the part of
+   `ARCHITECTURE.md` these read. The spec is written, and its tests tried against the stand-ins, by hand.
+   Proof: a real backend feature goes from an approved spec to a pull request in the cloud with the Mac off. CI refuses a
+   branch with a weakened test, and every exit code is tested. A planted bug that the tests miss is refused by the
+   evaluator; the next round judges only that AC and those the fix can touch, and costs fewer tokens than the first. A
+   check that fails only in CI is fixed on the same pull request without a human.
+   How long it ran, its rounds, its compactions, the tokens of the main session and of each agent per round, the evaluator's
+   context at its start and end (18 and 76 thousand tokens in `book-room`), and where it went wrong are written down
+   here: they decide what step 4 adds.
 3. **The start.** The spec skill, the spec reviewer, `preflight`.
    Proof: specs with a planted fault each (a vague AC, two that contradict, a test that passes on a wrong stand-in, a
    missing secret) are all stopped before approval. A secret removed after approval stops the run before the first agent.
-4. **One feature, unattended.** The driver skill, the agents, the hooks.
-   Proof: a feature that takes hours is built in the cloud with the Mac off, and the human only merges the spec and the
-   result. A planted bug that the tests miss is refused by the evaluator. A run killed in the middle is finished by a new
-   session in a fresh clone. A session that skips steps on purpose never reaches "done".
-5. **UI.** ui-verify and the UI verifier, the web stack contracts. A status mod if it is still missed.
+4. **Hold without a human.** The rule for a failure that comes back, the other two hooks, and what the runs so far
+   showed is missing.
+   Proof: a run killed in the middle is finished by a new session in a fresh clone, once in the cloud and once in a local
+   terminal. A feature that cannot be built ends `blocked`, with its question in a draft pull request. A session
+   that skips steps on purpose never reaches "done".
+5. **UI.** ui-verify in the AC tests, for projects with a Figma or Penpot design: the CLI and CI run it without tokens, and
+   the evaluator measures nothing it already did. The web stack contracts. A status mod if it is still missed.
    Proof: a sample web feature whose design mismatch is found and fixed by the run.
-6. **Side by side.** Features on separate modules in parallel, the local handoff, and Projects if row 9 below calls for them.
-   Proof: two features in parallel, one with a local AC, end in two pull requests without a human in between. After
-   the first merges, the second merges once it is up to date and CI passes, without an agent.
 
 ## Step 1: what to measure
 
@@ -219,6 +295,7 @@ a Project's cloud thread.
 | 7 | Do GitHub REST calls work, and as whom? | pull requests need another way | yes, as the user, with admin rights | yes, as the user, with admin rights; GraphQL is blocked | yes, as in the cloud |
 | 8 | After the VM is gone, does the session go on from the pushed branch? | a new session does, as planned | not applicable | | |
 | 9 | After the five-hour usage limit, does the run go on by itself? | the feature runs in a Project's thread, or the human restarts it | not applicable | | |
+| 10 | Can it read a pull request's check results over REST? | the human brings a failed check to the session | yes | | |
 
 What the docs say on 8 and 9 (read 2026-12-29, not measured): a cloud session keeps running with the laptop closed, and
 no longest duration is given. Files that were only on a lost VM are gone. A Project's thread goes on by itself when the
