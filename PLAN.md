@@ -105,22 +105,24 @@ pushes; the cloud goes on. While the computer is awake, a Project can also run t
   backend and web stack contracts.
 - **Dropped:** iOS, the ledgers in `.git/`, the Stop hook as the loop, the extension system (`ui` and `pr` move into the
   core), `bin/`, `gh pr` (the cloud's GitHub proxy blocks GraphQL; `gh api` REST calls work).
-- **Open:** acproof-design (the locked design system) comes in with step 5 or stays out.
+- **Open:** acproof-design (the locked design system) comes in with step 4 or stays out.
 
 ## Steps
 
 Each step ends with its proof, and the next one starts after it.
 
 1. **Cloud probe.** Measure what the docs do not say (table below).
-   Proof: every row has a measured answer, and this plan is changed where one contradicts it.
+   Proof: every row has a measured answer for local and cloud, and this plan is changed where one contradicts it. The
+   thread column is finished in step 5.
 2. **Core.** `ARCHITECTURE.md` and its parser, spec, lock, `status`, `verify`, `check`, the CI job.
    Proof: a sample backend feature goes from spec to done with scripted agents, and every exit code is tested.
 3. **One feature, unattended.** The workflow, its agents, the hooks.
    Proof: a run killed in the middle is finished by a new session in a fresh clone.
-4. **Projects.** Threads side by side, the scheduled task, the local handoff.
-   Proof: two features in parallel, one with a local AC, end in two pull requests without a human in between.
-5. **UI.** ui-verify and the UI verifier, the web stack contracts. A status mod if it is still missed.
+4. **UI.** ui-verify and the UI verifier, the web stack contracts. A status mod if it is still missed.
    Proof: a sample web feature whose design mismatch is found and fixed by the run.
+5. **Projects.** Last, by the human's decision. First the open thread questions of step 1: how a thread gets the
+   Workflow tool, or the main session as the driver. Then threads side by side, the scheduled task, the local handoff.
+   Proof: two features in parallel, one with a local AC, end in two pull requests without a human in between.
 
 ## Step 1: what to measure
 
@@ -129,13 +131,13 @@ a Project's cloud thread.
 
 | # | Question | If not | Local | Cloud | Thread |
 |---|---|---|---|---|---|
-| 1 | Do the plugin's hooks run? | rules hold only in CI and as instructions | yes | yes | |
-| 2 | Do they run for a workflow's agents, and can they refuse a call? | the same, for the builder | yes, both | open: no Workflow tool | |
-| 3 | Does the plugin's workflow load? | setup copies it into the repository | yes | open: no Workflow tool | |
-| 4 | Can the workflow start the plugin's own agents? | the prompts move into the script | yes | open: no Workflow tool | |
-| 5 | Do agents reach the plugin's files by path? | the CLI is copied into the repository | yes | yes, from the main session | |
-| 6 | Can it push a branch? | no durable state: the design fails | yes (a local bare remote) | open: no repository attached | |
-| 7 | Do GitHub REST calls work, and as whom? | pull requests need another way | yes, as the user | open: no repository attached | |
+| 1 | Do the plugin's hooks run? | rules hold only in CI and as instructions | yes | yes | yes |
+| 2 | Do they run for a workflow's agents, and can they refuse a call? | the same, for the builder | yes, both | yes, both | open: no Workflow tool |
+| 3 | Does the plugin's workflow load? | setup copies it into the repository | yes | yes | open: no Workflow tool |
+| 4 | Can the workflow start the plugin's own agents? | the prompts move into the script | yes | yes | open: no Workflow tool |
+| 5 | Do agents reach the plugin's files by path? | the CLI is copied into the repository | yes | yes | yes, from the main session |
+| 6 | Can it push a branch? | no durable state: the design fails | yes | yes | yes |
+| 7 | Do GitHub REST calls work, and as whom? | pull requests need another way | yes, as the user, with admin rights | yes, as the user, with admin rights; GraphQL is blocked | yes, as in the cloud |
 | 8 | After the VM is gone, what is left, and does a relaunched run reuse results? | only git counts, as planned | not applicable | | |
 
 Local run: 2026-12-29, Claude Code 2.1.358. It also showed two things the hooks of step 3 have to allow for:
@@ -148,7 +150,24 @@ Local run: 2026-12-29, Claude Code 2.1.358. It also showed two things the hooks 
 First cloud run: 2026-12-29, in a session without a repository. It had no Workflow tool. The likely cause is the Pro plan,
 where workflows are off by default, and a cloud session does not read the user's settings. On a Mac, without the user's
 settings, `"enableWorkflows": true` in the project's `.claude/settings.json` brings the tool and the plugin's workflow
-back. This repository now has it; the next cloud run shows whether it is enough there.
+back. This repository now has it, and the second cloud run (same day, Linux, with this repository) had the tool: 1 to 7
+all work there. So setup writes this setting into every project.
 
-If a Project's threads do not read that setting, the main session runs the same loop with plain agents. State, CLI and
+If a Project's threads cannot be given the Workflow tool, the main session runs the same loop with plain agents. State, CLI and
 verifiers stay as they are, but a hook then has to guard what the evaluators are told.
+
+Desktop run, local: 2026-12-29, with this repository, on the same Mac. All of 1 to 7 work there, pushing to GitHub included.
+Two things for step 2 and 3:
+
+- The plugin's path has a space in it (`~/Library/Application Support/...`), and the agent on Haiku ran the command with
+  an unmatched quote, so it failed. Agents must not have to type the plugin's path: the CLI needs a short, fixed command.
+- The agent's `gh` is the human's account with admin rights, so GitHub itself does not keep it from merging. Only the
+  rule does, as decided.
+
+Thread run: 2026-12-29. Hooks, push and REST calls work; the Workflow tool is missing although the repository has
+`enableWorkflows`. The thread starts in `/home/claude`, one level above the clone, so the likely cause is that it does not
+read the repository's settings. To try in step 5: the cloud environment's setup script writes the setting into the VM's own
+user settings.
+
+For step 2 and 3: `CLAUDE_PROJECT_DIR` is not the repository in a thread. Hooks and CLI have to find the repository
+themselves (the probe's report missed the hook log for this reason).
