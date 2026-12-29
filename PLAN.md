@@ -26,7 +26,7 @@ for the projects that use it.
 | A human approves a spec by merging its pull request. A rule keeps the agent from merging; approvals are not signed. | human |
 | New repository, one plugin, no extension system. | human |
 | The name is `godwit`. The npm name `godwit` is taken, so a published package needs another (scoped) name. | human |
-| The workflow is the engine, git is the memory. | design |
+| The CLI decides the next step, the main session carries it out, git is the memory. Dynamic workflows are optional. | human |
 | State is computed from files, never stored. | design |
 | No `bin/` directory: claude.ai does not install a plugin that has one. | design |
 
@@ -40,17 +40,32 @@ merging it signs them off.
 | Layer | Does |
 |---|---|
 | Project and an hourly scheduled task | gives each feature a thread; restarts work that stopped |
-| Workflow, one run per feature | build, verify, evaluate, fix |
-| CLI | computes the state, runs gates and tests, checks locks; the only one that says "done" |
+| Main session | the driver: asks `next`, starts the agent it names, asks again |
+| CLI | computes the state, names the next step, runs gates and tests, checks locks; the only one that says "done" |
 | Agents | builder, AC evaluator, UI verifier, standards reviewer, diagnostician |
-| Hooks | refuse: edits to locked files, merging, leaving an active run unfinished |
+| Hooks | refuse: edits to locked files, merging, an evaluator started out of order or with other words than `next` gave, leaving an active run unfinished |
 | CI | holds every rule again, also where no hook ran |
 | Mods | display only (a status pane); never a rule or state; not in the first version |
 
-A workflow script has no file system or shell, takes no input while it runs and does not go on by itself after its
-session ends. So one run covers one feature, may die at any point, and a new one starts from what `status` reads in git.
+## The loop
 
-The script starts the evaluators with a fixed prompt, so the builder never words what its judge is told.
+`next <id>` reads the state in git and prints the one step to take now: which agent to start, with its exact prompt, or
+which command to run. Order, limits and the rules for a stuck feature are code in the CLI, tested like any other code.
+
+The main session can try to break the order, but gets nowhere with it:
+
+| It | Then |
+|---|---|
+| starts the evaluator before the tests passed | the hook refuses: no passing evidence for this commit |
+| skips the evaluator and says "done" | `status` exits 1 and CI fails the pull request |
+| changes code after the verdict | the evidence is for another commit; it verifies again |
+| stops in the middle | the Stop hook sends it back; after a lost session a new one asks `next` |
+
+The hooks are a brake, not a wall: the wall is CI.
+
+Why not a dynamic workflow as the driver: its script sees no files or exit codes, does not go on by itself after its
+session ends, and was missing in a Project's thread. If the main session strays often in practice, a thin workflow can
+call the same `next`. For wide parallel work (a large migration) one can be added later.
 
 ## State
 
@@ -76,8 +91,8 @@ docs/features/<id>/
 
 - Nothing needed later lives in `.git/`, in a session or on one machine.
 - Every slice is committed and pushed. At most the slice under way is lost.
-- Every agent starts with a fresh context and reads its goal from the locked spec. The main session only starts the
-  workflow and reads its result.
+- Every agent starts with a fresh context and reads its goal from the locked spec. The main session only follows
+  `next` and reads short results, so a compaction loses nothing that matters.
 - A usage limit or a lost VM is `interrupted`: not a failure, and not counted as an attempt.
 - The same failure twice starts the diagnostician. If that does not solve it, the feature is `blocked`, with the decision
   it needs written down, and the run goes on to the next feature.
@@ -113,15 +128,15 @@ Each step ends with its proof, and the next one starts after it.
 
 1. **Cloud probe.** Measure what the docs do not say (table below).
    Proof: every row has a measured answer for local and cloud, and this plan is changed where one contradicts it. The
-   thread column is finished in step 5.
-2. **Core.** `ARCHITECTURE.md` and its parser, spec, lock, `status`, `verify`, `check`, the CI job.
+   thread rows that need the Workflow tool stay open: the design no longer depends on it.
+2. **Core.** `ARCHITECTURE.md` and its parser, spec, lock, `status`, `next`, `verify`, `check`, the CI job.
    Proof: a sample backend feature goes from spec to done with scripted agents, and every exit code is tested.
-3. **One feature, unattended.** The workflow, its agents, the hooks.
-   Proof: a run killed in the middle is finished by a new session in a fresh clone.
+3. **One feature, unattended.** The driver skill, the agents, the hooks.
+   Proof: a run killed in the middle is finished by a new session in a fresh clone, and a session that skips steps on
+   purpose never reaches "done".
 4. **UI.** ui-verify and the UI verifier, the web stack contracts. A status mod if it is still missed.
    Proof: a sample web feature whose design mismatch is found and fixed by the run.
-5. **Projects.** Last, by the human's decision. First the open thread questions of step 1: how a thread gets the
-   Workflow tool, or the main session as the driver. Then threads side by side, the scheduled task, the local handoff.
+5. **Projects.** Last, by the human's decision. Threads side by side, the scheduled task, the local handoff.
    Proof: two features in parallel, one with a local AC, end in two pull requests without a human in between.
 
 ## Step 1: what to measure
@@ -151,10 +166,7 @@ First cloud run: 2026-12-29, in a session without a repository. It had no Workfl
 where workflows are off by default, and a cloud session does not read the user's settings. On a Mac, without the user's
 settings, `"enableWorkflows": true` in the project's `.claude/settings.json` brings the tool and the plugin's workflow
 back. This repository now has it, and the second cloud run (same day, Linux, with this repository) had the tool: 1 to 7
-all work there. So setup writes this setting into every project.
-
-If a Project's threads cannot be given the Workflow tool, the main session runs the same loop with plain agents. State, CLI and
-verifiers stay as they are, but a hook then has to guard what the evaluators are told.
+all work there.
 
 Desktop run, local: 2026-12-29, with this repository, on the same Mac. All of 1 to 7 work there, pushing to GitHub included.
 Two things for step 2 and 3:
@@ -166,8 +178,7 @@ Two things for step 2 and 3:
 
 Thread run: 2026-12-29. Hooks, push and REST calls work; the Workflow tool is missing although the repository has
 `enableWorkflows`. The thread starts in `/home/claude`, one level above the clone, so the likely cause is that it does not
-read the repository's settings. To try in step 5: the cloud environment's setup script writes the setting into the VM's own
-user settings.
+read the repository's settings. Not pursued: the main session is the driver.
 
 For step 2 and 3: `CLAUDE_PROJECT_DIR` is not the repository in a thread. Hooks and CLI have to find the repository
 themselves (the probe's report missed the hook log for this reason).
