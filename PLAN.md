@@ -59,7 +59,9 @@ its pull request can be merged when:
 - **`preflight <id>` passed in the cloud environment the run will use:** the gates pass on the base, the product starts,
   the services, secrets and network it needs are there, a push works. What only a local machine can do is listed now.
 
-Merging approves the spec. The human then starts a cloud session with the feature's id and can turn the computer off.
+Merging approves the spec. The human then starts a cloud session with the feature's id. Days may have passed since the
+merge: a secret can expire, the base can change. So the first step `next` names in a run is `preflight <id>` again, and
+nothing is built until it passes. The human turns the computer off after that; if it fails, they are still there to fix it.
 
 ## Order
 
@@ -190,7 +192,7 @@ Each step ends with its proof, and the next one starts after it.
    Proof: a sample backend feature goes from spec to done with scripted agents, and every exit code is tested.
 3. **The start.** The spec skill, the spec reviewer, `preflight`.
    Proof: specs with a planted fault each (a vague AC, two that contradict, a test that passes on a wrong stand-in, a
-   missing secret) are all stopped before approval.
+   missing secret) are all stopped before approval. A secret removed after approval stops the run before the first agent.
 4. **One feature, unattended.** The driver skill, the agents, the hooks.
    Proof: a feature that takes hours is built in the cloud with the Mac off, and the human only merges the spec and the
    result. A planted bug that the tests miss is refused by the evaluator. A run killed in the middle is finished by a new
