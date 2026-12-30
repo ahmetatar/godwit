@@ -30,7 +30,7 @@ jobs:
 
       # an exact version, never a branch
       - name: godwit check
-        run: npx --yes github:ahmetatar/godwit#v0.1.0 check --head "$HEAD" --branch "$BRANCH"
+        run: npx --yes github:ahmetatar/godwit#v0.2.0 check --head "$HEAD" --branch "$BRANCH"
         env:
           HEAD: ${{ github.event.pull_request.head.sha }}
           BRANCH: ${{ github.head_ref }}

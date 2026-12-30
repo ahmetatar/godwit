@@ -30,7 +30,7 @@ function baseOf(cwd) {
   try {
     return openProject(cwd).base;
   } catch {
-    return 'main'; // an ARCHITECTURE.md with an error in it
+    return 'main'; // an architecture.md with an error in it
   }
 }
 

@@ -34,7 +34,7 @@ export function builderBrief(project, id, step) {
   const tests = spec.acs.flatMap((ac) => ac.tests.map((t) => `${ac.id}: ${testCommand(project, t)}`));
   return fit([
     `# Build ${id}: ${spec.title}`,
-    `Locked, not yours to change: everything in ${project.testRoots.join(', ')}, the specs, ARCHITECTURE.md, the godwit workflow.`,
+    `Locked, not yours to change: everything in ${project.testRoots.join(', ')}, the specs, architecture.md, the godwit workflow.`,
     `## Commands\n\n${bullets([...project.gates.map((g) => `gate: ${g}`), ...tests]).join('\n')}`,
     `## Commits on this branch\n\n${commits || 'none yet'}`,
     { title: '## Why you were started', text: reasonFor(project, id, step), command: `read the last files in ${paths(id).evidence}/` },

@@ -2,7 +2,7 @@ import * as tmd from '../vendor/typed-markdown/typed-markdown.mjs';
 
 /**
  * The Markdown files godwit reads, each against a schema: what the schema does not explain is an error with its line.
- *   architecture  ARCHITECTURE.md
+ *   architecture  architecture.md
  *   plan          docs/features/PLAN.md
  *   spec          docs/features/<id>/spec.md
  */

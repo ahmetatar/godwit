@@ -19,7 +19,7 @@ for the projects that use it.
 - No drift and no lost work: after a compaction, a lost VM or a usage limit, the run goes on from the last pushed slice
   towards the same locked goal.
 - Hooks only enforce rules. They do not drive the process.
-- One plugin for every project; each project states its own quality policy, commands and standards in `ARCHITECTURE.md`.
+- One plugin for every project; each project states its own quality policy, commands and standards in `architecture.md`.
 - Backend and web UI projects. No iOS.
 - What the cloud cannot check, the human checks before merging.
 - No token is spent twice on the same question: what code or an earlier round has settled, no agent checks again.
@@ -66,7 +66,7 @@ they are. Only what a decision above rules out changes:
 | acproof | godwit |
 |---|---|
 | `acproof` on the PATH through `bin/`, or installed from npm | the CLI's own short command, without `bin/` |
-| `.acproof/config.json` and `REFERENCES.md` | `ARCHITECTURE.md` |
+| `.acproof/config.json` and `REFERENCES.md` | `architecture.md` |
 | the ui extension is installed and added | part of the core; setup asks only whether the product has screens |
 | `regression` and `retest`: which AC tests a run leaves to CI | out: a run tests its whole feature, CI every finished one too |
 | the setup is committed on the base branch | one pull request; merging it approves the setup |
@@ -251,7 +251,7 @@ after the merge. In one with godwit and `preview` required, a deploy that fails 
 ## State
 
 ```
-ARCHITECTURE.md             the project's policy (locked after the first approved spec)
+architecture.md             the project's policy (locked after the first approved spec)
 docs/features/PLAN.md       features and their dependencies
 docs/features/<id>/
   spec.md                   ACs                                               (locked)
@@ -283,7 +283,7 @@ The state is in git, so any session, cloud or local, goes on from the last push:
   otherwise two sessions write to one branch.
 - **Terminal to cloud:** push, then `claude --cloud "<task>"`. The conversation stays behind; the run does not need it.
 
-## ARCHITECTURE.md
+## architecture.md
 
 Filled at [setup](#setup), read by the CLI. It is plain Markdown that the CLI reads against a schema with
 [typed-markdown](https://github.com/ahmetatar/typed-markdown), so a misspelt field is an error with its line, never
@@ -327,7 +327,7 @@ Each step ends with its proof, and the next one starts after it.
    thread rows that need the Workflow tool stay open: the design no longer depends on it.
 2. **The thinnest whole loop.** Spec and lock, `next`, `status`, `verify`, `check` with its CI job, the driver skill,
    the builder, the evaluator, the limit on rounds, the wait for CI, the hook against merging, and only the part of
-   `ARCHITECTURE.md` these read. The spec is written, and its tests tried against the stand-ins, by hand.
+   `architecture.md` these read. The spec is written, and its tests tried against the stand-ins, by hand.
    Proof: a real backend feature goes from an approved spec to a pull request in the cloud with the Mac off. CI refuses a
    branch with a weakened test, and every exit code is tested. A planted bug that the tests miss is refused by the
    evaluator; the next round judges only that AC and those the fix can touch, and costs fewer tokens than the first. A

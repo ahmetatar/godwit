@@ -230,7 +230,7 @@ function project(from) {
   mkdirSync(origin, { recursive: true });
   exec('git', ['init', '-q', '--bare', '-b', 'main'], origin);
   exec('git', ['clone', '-q', origin, dir], home);
-  p.write('ARCHITECTURE.md', ARCHITECTURE);
+  p.write('architecture.md', ARCHITECTURE);
   p.write('docs/features/PLAN.md', PLAN);
   p.write('lint.sh', 'test ! -e lint-fails\n');
   p.write('test/helpers/has.sh', 'has() { grep -qx "$1" product.txt || { echo "no line $1"; exit 1; }; }\n');

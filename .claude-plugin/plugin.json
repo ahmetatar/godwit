@@ -1,6 +1,6 @@
 {
   "name": "godwit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Builds one approved feature at a time without a human: a CLI names each step, an independent evaluator judges, and CI holds every rule again.",
   "author": { "name": "Ahmet Atar", "url": "https://github.com/ahmetatar" },
   "repository": "https://github.com/ahmetatar/godwit",
