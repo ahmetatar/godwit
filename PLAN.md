@@ -42,6 +42,7 @@ for the projects that use it.
 | A flight has at most 3 features, so that its pull request can still be read. The 3 is a first choice, to be set by real flights. | design |
 | A run never goes on to the next flight: it ends done or `blocked`, and the human starts each flight. A start by the merge would only type the command for them. | human |
 | The word is `flight`: features built one after another and landed together. `pod` was dropped, since it makes one think of Kubernetes. | human |
+| A Project of Claude Code is the recommended way to run flights, one thread for each. godwit does not depend on it: order, state and "done" stay in the CLI and git. | human |
 | No merge is automatic, not even with CI passed and nothing left for a person: what the evaluator is worth on real work is still open. | human |
 | Nothing is built on a flight that is not merged: what depends on unmerged work belongs in the same flight. | human |
 | Sequential is the default: of two features that touch the same screen or module, one depends on the other. | human |
@@ -189,7 +190,7 @@ when the pull request shows it, so the wall against an easier spec is the human 
 
 | Layer | Does |
 |---|---|
-| Cloud session | one per flight, started by the human |
+| Cloud session | one per flight, started by the human; best as a thread of a [Project](#projects) |
 | Main session | the driver: asks `next`, starts the agent it names, asks again |
 | CLI | computes the state, names the next step, runs gates and tests, checks locks; the only one that says "done" |
 | Agents | spec reviewer; builder; evaluator, which checks what the product does, screens included, and the quality policy |
@@ -293,7 +294,8 @@ the project adds, and goes on:
 The wait runs in the foreground, in calls shorter than the shell's time limit: a cloud VM pauses when its session is idle,
 and a background process is lost with it.
 
-Not Claude Code's own auto-fix: it needs the Claude GitHub App, knows nothing of the limit, and is not there locally.
+Not Claude Code's own auto-fix: it needs the Claude GitHub App, knows nothing of the limit, and is not there locally. In a
+Project's thread it is on by default ([Projects](#projects)).
 
 ## Previews: a plugin of its own
 
@@ -369,6 +371,34 @@ The state is in git, so any session, cloud or local, goes on from the last push:
   otherwise two sessions write to one branch.
 - **Terminal to cloud:** push, then `claude --cloud "<task>"`. The conversation stays behind; the run does not need it.
 
+## Projects
+
+A [Project](https://code.claude.com/docs/en/claude-projects) of Claude Code is a conversation that starts a thread, a cloud
+session of its own, for each piece of work. A flight fits one thread: one branch, one pull request, nothing to wait for in
+between.
+
+| godwit | In a Project |
+|---|---|
+| a flight | a thread |
+| flights side by side | threads side by side; they share the account's usage limit |
+| starting a flight | one line in the conversation, from a phone too |
+| the pull request at the end | the thread is under "Ready for review" |
+| a usage limit | by default the thread goes on by itself when the limit resets |
+
+This is what the docs say (read 2026-12-30). No run of godwit has been made in a thread yet; the probe measured hooks, push and
+REST calls there. What a Project needs:
+
+- **The plugin is enabled for the claude.ai account.** A thread does not read the hooks, permissions and `env` of the
+  repository's `.claude/settings.json`; the plugin's own hooks ran in the probe.
+- **Project instructions**, which setup gives the human to paste: one thread for each flight, started with
+  `/godwit:run <flight>` and nothing else; never split a flight. They are instructions, not a limit that is enforced.
+- **One rule against auto-fix.** A thread watches its pull request and pushes fixes of its own when CI fails, past the loop and
+  its limits. So the driver skill says: whatever news comes from the pull request, only run `godwit next <flight>`. A fix that
+  goes past it does not get through: `check` refuses code without a verdict.
+
+A Project uses up the limit sooner than a single session, and it is a public beta. A flight runs the same way in a cloud session
+without one and in a terminal.
+
 ## architecture.md
 
 Filled at [setup](#setup), read by the CLI. It is plain Markdown that the CLI reads against a schema with
@@ -396,7 +426,6 @@ skipped in silence. It holds:
 | Local handoff (`handoff.md`, an exit code of its own) | an AC for a person | a project has local checks too many to do by hand |
 | Machinery for side by side | two sessions, the dependency check, GitHub's "up to date" rule | that is not enough for two real flights |
 | Dynamic workflow | the main session follows `next` | it strays often, or a task is wide and parallel |
-| Projects | a cloud session | row 9 below shows a run does not go on after a usage limit |
 
 ## From acproof
 
@@ -430,8 +459,10 @@ Each step ends with its proof, and the next one starts after it.
    there in between, and a flight of one runs as before. A feature that breaks an earlier one of its flight is stopped in the run, not
    in CI. A flight whose second feature is `blocked` shows the first as done and goes on after a change. A change of the first
    feature at the end has only the ACs judged that it can touch.
+   The flight of three runs in a Project's thread, with the rule against auto-fix in the driver skill: the thread builds
+   `flight/<flight>` and no other branch, the plugin's agents start there, and auto-fix pushes nothing.
 4. **The start.** The spec skill first, since its work comes back with every flight; then the spec reviewer, `preflight`, and
-   setup with the backend and web stack contracts.
+   setup with the backend and web stack contracts and the instructions for a Project.
    Proof: setup runs in a repository with code and in an empty one; in both its pull request is merged and `preflight` passes in
    the cloud. Specs with a planted fault each (a vague AC, two that contradict, a test that passes on a wrong stand-in, a
    missing secret) are all stopped before approval. Of a list of features, some of them dependent, the skill proposes flights
