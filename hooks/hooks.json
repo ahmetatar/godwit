@@ -1,0 +1,16 @@
+{
+  "description": "Puts the godwit command on the PATH, and refuses merges in a repository set up for godwit: a merge is a human's approval.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/cli/godwit.js\" hook session-start" }]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|mcp__.*",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/cli/godwit.js\" hook pre-tool" }]
+      }
+    ]
+  }
+}

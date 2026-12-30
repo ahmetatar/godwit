@@ -1,0 +1,11 @@
+{
+  "name": "godwit",
+  "owner": { "name": "Ahmet Atar", "url": "https://github.com/ahmetatar" },
+  "plugins": [
+    {
+      "name": "godwit",
+      "description": "Builds one approved feature at a time, from its locked spec to a pull request whose CI has passed.",
+      "source": "./"
+    }
+  ]
+}

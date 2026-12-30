@@ -1,0 +1,205 @@
+import { readFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
+import { builderBrief, evaluatorBrief } from './brief.js';
+import { check } from './check.js';
+import { EXIT, GodwitError, bullets, print, short, sleep, warn } from './core.js';
+import { SCHEMAS, formatCard } from './docs.js';
+import { failures, record } from './evidence.js';
+import { currentBranch, git } from './git.js';
+import { preTool, sessionStart } from './hook.js';
+import { verdictsFrom } from './judge.js';
+import { writeLock } from './lock.js';
+import { nextStep, requireBranch } from './next.js';
+import { openProject, paths, planAt, requireBase, requireId, specAt } from './project.js';
+import { showPull } from './pull.js';
+import { runAcs, runGates, runner } from './run.js';
+import { stateAt } from './state.js';
+
+/** How long one `godwit wait` call lasts: less than the longest Bash call, 10 minutes. */
+const WAIT = 9 * 60_000;
+const POLL = 20_000;
+
+const COMMANDS = {
+  next: {
+    usage: 'godwit next <id>',
+    summary: 'The one step the feature needs now, and who can take it',
+    run: ({ project, id }) => show(id, nextStep(project, id)),
+  },
+  status: {
+    usage: 'godwit status <id>',
+    summary: 'Where the feature stands; only the exit code of this and of next says done',
+    run({ project, id }) {
+      const { state, code, reasons } = nextStep(project, id);
+      print(`${id}: ${state}`, ...bullets(reasons));
+      return code;
+    },
+  },
+  verify: {
+    usage: 'godwit verify <id>',
+    summary: 'Run every gate and AC test on this commit and record the result',
+    run: ({ project, id }) => verify(project, id),
+  },
+  brief: {
+    usage: 'godwit brief <builder|evaluator> <id>',
+    summary: 'What the builder or the evaluator starts from',
+    run({ cwd, positionals: [role, ...rest] }) {
+      if (!['builder', 'evaluator'].includes(role)) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
+      const id = requireId(rest, this.usage);
+      const project = openProject(cwd);
+      const step = nextStep(project, id);
+      const states = role === 'builder' ? ['unbuilt', 'failing', 'ci-failed', 'conflict'] : ['unjudged'];
+      if (!states.includes(step.state)) {
+        warn(`There is nothing for the ${role} to do now. ${id} is ${step.state}.`, ...bullets(step.reasons));
+        return EXIT.AGENT;
+      }
+      print(role === 'builder' ? builderBrief(project, id, step) : evaluatorBrief(project, id, step));
+      return EXIT.DONE;
+    },
+  },
+  judge: {
+    usage: 'godwit judge <id>   (the verdicts as JSON on stdin)',
+    summary: 'The evaluator only: record its verdicts',
+    run: ({ project, id }) => judge(project, id),
+  },
+  pr: {
+    usage: 'godwit pr <id>',
+    summary: 'Open the pull request, or bring it up to date',
+    run({ project, id }) {
+      const step = nextStep(project, id);
+      if (!['passed', 'blocked'].includes(step.state)) {
+        warn(`${id} is ${step.state}: there is nothing to show in a pull request yet.`, ...bullets(step.reasons));
+        return EXIT.AGENT;
+      }
+      print(showPull(project, id, step).url);
+      return EXIT.DONE;
+    },
+  },
+  wait: {
+    usage: 'godwit wait <id>',
+    summary: 'Wait for the pull request\'s checks, for up to 9 minutes',
+    run({ project, id }) {
+      const end = Date.now() + WAIT;
+      let step = nextStep(project, id);
+      while (step.state === 'waiting-for-ci' && Date.now() + POLL < end) {
+        sleep(POLL);
+        step = nextStep(project, id);
+      }
+      return show(id, step);
+    },
+  },
+  check: {
+    usage: 'godwit check [--head <commit>] [--branch <name>]',
+    summary: 'CI: hold every rule again on the pull request merged with the base',
+    options: { head: { type: 'string' }, branch: { type: 'string' } },
+    run({ cwd, values }) {
+      const project = openProject(cwd);
+      return check(project, { head: values.head ?? 'HEAD', branch: values.branch ?? currentBranch(project.root) });
+    },
+  },
+  lock: {
+    usage: 'godwit lock <id>',
+    summary: 'Write lock.json for a finished spec and its AC tests; merging it approves them',
+    run({ project, id }) {
+      if (!planAt(project, 'HEAD').features.some((f) => f.id === id)) throw new GodwitError(`${id} is not in the plan at HEAD: add it and commit first.`);
+      const lock = writeLock(project, id);
+      print(`Wrote ${paths(id).lock} for:`, ...bullets(Object.keys(lock.files)), `Commit it with them on a branch such as spec/${id}. Merging its pull request approves the spec.`);
+      return EXIT.DONE;
+    },
+  },
+  card: {
+    usage: 'godwit card <architecture|plan|spec>',
+    summary: 'The format of a document, to read before writing one',
+    run({ positionals: [kind] }) {
+      if (!Object.hasOwn(SCHEMAS, kind ?? '')) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
+      print(formatCard(kind));
+      return EXIT.DONE;
+    },
+  },
+  hook: {
+    usage: 'godwit hook <session-start|pre-tool>',
+    summary: 'For the plugin\'s hooks',
+    run({ positionals: [event] }) {
+      if (event === 'session-start') sessionStart(process.env);
+      else if (event === 'pre-tool') {
+        const answer = preTool(JSON.parse(readFileSync(0, 'utf8')));
+        if (answer) print(JSON.stringify(answer));
+      } else throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
+      return EXIT.DONE;
+    },
+  },
+};
+
+/** The commands whose only argument is a feature's id. */
+const WITH_ID = ['next', 'status', 'verify', 'judge', 'pr', 'wait', 'lock'];
+
+function show(id, { state, code, reasons, steps }) {
+  print(`${id}: ${state}`, ...bullets(reasons));
+  if (steps.length) print('', code === EXIT.AGENT ? 'Do this, then ask godwit next again:' : 'For the human:', ...steps.map((s, i) => `${i + 1}. ${s}`));
+  return code;
+}
+
+/** The feature's state on its own branch, with its spec the approved one. */
+function onBranch(project, id) {
+  requireBase(project);
+  requireBranch(project, id);
+  const local = stateAt(project, 'HEAD', id);
+  if (['unlocked', 'broken'].includes(local.name)) throw new GodwitError(`${id} is ${local.name}. godwit next ${id} says what to do.\n${bullets(local.reasons).join('\n')}`);
+  return { local, spec: specAt(project, 'HEAD', id), commit: git(project.root, 'rev-parse', 'HEAD') };
+}
+
+function save(project, id, result) {
+  const problem = record(project, id, result);
+  if (problem) warn(`Recorded and committed, but not pushed: ${problem}`);
+  const failed = failures(result);
+  print('', failed.length ? `${id}: ${failed.length} failed.` : `${id}: passed.`);
+  return failed.length ? EXIT.AGENT : EXIT.DONE;
+}
+
+function verify(project, id) {
+  const { local, spec, commit } = onBranch(project, id);
+  print(`Verifying ${id} on ${short(commit)}`);
+  const run = runner(project);
+  const result = { kind: 'tests', commit, lock: local.lock.hash, gates: runGates(project, run), acs: runAcs(project, spec, run) };
+  requireBranch(project, id); // a run that changed files did not run on this commit alone
+  return save(project, id, result);
+}
+
+function judge(project, id) {
+  const { local, spec } = onBranch(project, id);
+  if (local.name !== 'unjudged') {
+    throw new GodwitError(`No verdicts taken: ${id} is ${local.name}. ${local.tests ? 'This code has its verdicts.' : 'There is no passing test result for this commit; run godwit verify first.'}`);
+  }
+  return save(project, id, verdictsFrom(project, spec, local, readFileSync(0, 'utf8')));
+}
+
+function help() {
+  const width = Math.max(...Object.keys(COMMANDS).map((n) => n.length));
+  print('godwit builds one approved feature at a time.', '', ...Object.entries(COMMANDS).map(([n, c]) => `  ${n.padEnd(width)}  ${c.summary}`), '',
+    'Exit codes: 0 done, 1 the agent can move it on, 2 only a human can, 64 called wrongly.');
+}
+
+/** Runs one command; returns the exit code. */
+export async function main([name, ...args], cwd = process.cwd()) {
+  if (!name || name === 'help' || name === '--help') {
+    help();
+    return name ? EXIT.DONE : EXIT.USAGE;
+  }
+  try {
+    const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null;
+    if (!command) throw new GodwitError(`There is no command ${name}. godwit help lists them.`, EXIT.USAGE);
+    let parsed;
+    try {
+      parsed = parseArgs({ args, options: command.options ?? {}, allowPositionals: true });
+    } catch (e) {
+      throw new GodwitError(`${e.message}\nUsage: ${command.usage}`, EXIT.USAGE);
+    }
+    const { positionals, values } = parsed;
+    if (!WITH_ID.includes(name)) return command.run({ cwd, positionals, values });
+    const id = requireId(positionals, command.usage);
+    return command.run({ cwd, project: openProject(cwd), id });
+  } catch (e) {
+    if (!(e instanceof GodwitError)) throw e;
+    warn(e.message);
+    return e.code;
+  }
+}

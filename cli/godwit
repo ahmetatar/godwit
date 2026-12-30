@@ -1,0 +1,3 @@
+#!/bin/sh
+# The SessionStart hook puts this folder on the PATH, so that nobody has to type the plugin's path.
+exec node "$(cd "$(dirname "$0")" && pwd -P)/godwit.js" "$@"

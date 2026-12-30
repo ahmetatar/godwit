@@ -1,0 +1,36 @@
+# The godwit check. Copy to .github/workflows/godwit.yml and make "godwit check" a required check on the base branch.
+# A feature's branch may not change this file.
+name: godwit
+
+on: pull_request
+
+# only the newest commit's result counts
+concurrency:
+  group: godwit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: godwit check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the approvals and results are read from the history
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install what the gates and AC tests need
+        run: echo "Fill in the install step in .github/workflows/godwit.yml, e.g. npm ci" && exit 1
+
+      # an exact version, never a branch
+      - name: godwit check
+        run: npx --yes github:ahmetatar/godwit#v0.1.0 check --head "$HEAD" --branch "$BRANCH"
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          BRANCH: ${{ github.head_ref }}

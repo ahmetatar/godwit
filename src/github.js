@@ -1,0 +1,81 @@
+import { spawnSync } from 'node:child_process';
+import { EXIT, GodwitError, sleep, tail } from './core.js';
+import { git } from './git.js';
+
+/** GitHub over `gh api` REST calls: the cloud's proxy refuses GraphQL, which `gh pr` needs. */
+
+/** The name of the CI job that runs `godwit check`. */
+export const CHECK = 'godwit check';
+
+const ATTEMPTS = 3;
+
+/** owner/repo of origin; in the cloud origin is a proxy's address that ends the same way. */
+export function slugOf(root) {
+  const slug = git(root, 'remote', 'get-url', 'origin').match(/([^/:]+\/[^/]+?)(?:\.git)?\/?$/)?.[1];
+  if (!slug) throw new GodwitError('origin is not a GitHub repository.', EXIT.HUMAN);
+  return slug;
+}
+
+/** One REST call; `missing` is returned for a 403 or 404 when it is given. Throws, for the human, when GitHub does not answer. */
+function api(path, { method = 'GET', body, missing, raw = false } = {}) {
+  const args = ['api', path, '--method', method, ...(body ? ['--input', '-'] : [])];
+  for (let attempt = 1; ; attempt += 1) {
+    const r = spawnSync('gh', args, { encoding: 'utf8', input: body && JSON.stringify(body), timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
+    if (r.status === 0) return raw ? r.stdout : JSON.parse(r.stdout);
+    const why = (r.error?.message ?? r.stderr).trim();
+    const refused = /HTTP 4\d\d/.test(why);
+    if (missing !== undefined && /HTTP 40[34]/.test(why)) return missing;
+    // a write is not repeated: it may have arrived
+    if (refused || method !== 'GET' || attempt === ATTEMPTS) throw new GodwitError(`GitHub did not answer ${method} ${path}: ${why}`, EXIT.HUMAN);
+    sleep(2000 * attempt);
+  }
+}
+
+const pull = (pr) => ({
+  number: pr.number, url: pr.html_url, body: pr.body ?? '', draft: pr.draft, head: pr.head.sha, createdAt: pr.created_at, mergeable: pr.mergeable ?? null,
+});
+
+/** The branch's open pull request, or null. */
+export function openPull(slug, branch) {
+  const [first] = api(`repos/${slug}/pulls?state=open&head=${slug.split('/')[0]}:${encodeURIComponent(branch)}`);
+  return first ? pull(api(`repos/${slug}/pulls/${first.number}`)) : null;
+}
+
+export const createPull = (slug, { title, body, branch, base, draft }) => pull(api(`repos/${slug}/pulls`, { method: 'POST', body: { title, body, head: branch, base, draft } }));
+export const updatePull = (slug, number, change) => pull(api(`repos/${slug}/pulls/${number}`, { method: 'PATCH', body: change }));
+
+/** The checks a merge into the base needs, godwit's own always among them. */
+export function requiredChecks(slug, base) {
+  const branch = encodeURIComponent(base);
+  const classic = api(`repos/${slug}/branches/${branch}`, { missing: {} }).protection?.required_status_checks?.contexts ?? [];
+  const rules = api(`repos/${slug}/rules/branches/${branch}`, { missing: [] })
+    .filter((r) => r.type === 'required_status_checks')
+    .flatMap((r) => r.parameters.required_status_checks.map((c) => c.context));
+  return [...new Set([CHECK, ...classic, ...rules])];
+}
+
+const FAILED = ['failure', 'timed_out', 'startup_failure', 'error'];
+const PASSED = ['success', 'neutral', 'skipped'];
+
+/**
+ * The state of each named check on a commit: { name, state, job, url }. state: passed, failed or running; one that was
+ * cancelled or never started has no result yet, so it is running.
+ */
+export function checksOn(slug, sha, names) {
+  const runs = api(`repos/${slug}/commits/${sha}/check-runs?per_page=100`).check_runs
+    .map((r) => ({ name: r.name, result: r.conclusion, job: r.id, url: r.html_url }));
+  const statuses = api(`repos/${slug}/commits/${sha}/status?per_page=100`).statuses
+    .map((s) => ({ name: s.context, result: s.state, job: null, url: s.target_url }));
+  return names.map((name) => {
+    const found = [...runs, ...statuses].filter((c) => c.name === name);
+    const failed = found.find((c) => FAILED.includes(c.result));
+    if (failed) return { name, state: 'failed', job: failed.job, url: failed.url };
+    return { name, state: found.length && found.every((c) => PASSED.includes(c.result)) ? 'passed' : 'running', job: null, url: found[0]?.url ?? null };
+  });
+}
+
+/** The end of a failed check's log, when it is a GitHub Actions job; else where to read it. */
+export function failureLog(slug, check) {
+  const log = check.job ? api(`repos/${slug}/actions/jobs/${check.job}/logs`, { missing: '', raw: true }) : '';
+  return log ? tail(log.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /gm, ''), 80) : `No log to show: ${check.url ?? 'the check gives no address'}`;
+}
