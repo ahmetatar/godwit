@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { makeProject, passAll, verdict } from './helpers.js';
+import { makeProject, passAll, untouched, verdict } from './helpers.js';
 
 let p;
 beforeEach(() => { p = makeProject({ approved: true }); });
@@ -39,7 +39,7 @@ test('notes in decisions.md change no verdict, and the pull request shows them',
   assert.match(p.hub().pulls[0].body, /Sorted by date/);
 });
 
-test('after a fix only the failed ACs need a new verdict; the others keep theirs and its commit', () => {
+test('after a fix the failed ACs and those without a test are judged; the others may keep their verdict and its commit', () => {
   p.start();
   p.product('orders-find', 'orders-list');
   p.godwit(['verify', 'orders']);
@@ -51,14 +51,38 @@ test('after a fix only the failed ACs need a new verdict; the others keep theirs
   p.product('orders-find', 'orders-list', 'page 2');
   p.godwit(['verify', 'orders']);
   const brief = p.godwit(['brief', 'evaluator', 'orders']).out;
-  assert.match(brief, /## Judge these\n\n- AC-02 [^\n]*\n\n## Passed on/);
+  assert.match(brief, /## Judge these\n\n- AC-02 [^\n]*\n- AC-03 [^\n]*\n\n## Passed on [^\n]*\n\n[^\n]*\n\n- AC-01 [^\n]*\n\n/);
   assert.match(brief, /\+page 2/);
   assert.doesNotMatch(brief, /\+orders-find/);
 
-  assert.match(p.godwit(['judge', 'orders'], { input: { verdicts: [verdict('AC-01')], untouched: ['AC-02', 'AC-03'] } }).err, /AC-02 has no passing verdict to keep/);
-  assert.equal(p.godwit(['judge', 'orders'], { input: { verdicts: [verdict('AC-02')], untouched: ['AC-01', 'AC-03'] } }).code, 0);
+  const judge = (verdicts, ...kept) => p.godwit(['judge', 'orders'], { input: { verdicts, untouched: kept } });
+  const kept = judge([], untouched('AC-01'), untouched('AC-02'), untouched('AC-03')).err;
+  assert.doesNotMatch(kept, /AC-01/);
+  assert.match(kept, /AC-02 has no passing verdict to keep/);
+  assert.match(kept, /AC-03 [^\n]*no test that would notice/);
+  assert.equal(p.evidence().length, 3);
+  assert.equal(judge([verdict('AC-02'), verdict('AC-03')], untouched('AC-01', 'It reads the first line only.')).code, 0);
   const last = p.record(-1 + p.evidence().length);
-  assert.deepEqual(last.acs.map((ac) => [ac.id, ac.commit === first]), [['AC-01', true], ['AC-02', false], ['AC-03', true]]);
+  assert.deepEqual(last.acs.map((ac) => [ac.id, ac.commit === first]), [['AC-01', true], ['AC-02', false], ['AC-03', false]]);
+  assert.equal(last.acs[0].untouched, 'It reads the first line only.');
+});
+
+test('an AC that passed before needs a reason, to be judged again and to be left alone', () => {
+  p.start();
+  p.pass();
+  p.product('orders-find', 'orders-list', 'more');
+  p.godwit(['verify', 'orders']);
+  const judge = (verdicts, ...kept) => p.godwit(['judge', 'orders'], { input: { verdicts, untouched: kept } });
+  const again = judge(passAll.verdicts).err;
+  assert.match(again, /AC-01 passed before: say in "reach"/);
+  assert.match(again, /AC-02 passed before: say in "reach"/);
+  assert.doesNotMatch(again, /AC-03/);
+  const rest = [{ ...verdict('AC-02'), reach: 'It counts the lines.' }, verdict('AC-03')];
+  assert.match(judge(rest, 'AC-01').err, /Nothing recorded: give/);
+  assert.match(judge(rest, untouched('AC-01', ' ')).err, /Nothing recorded: give/);
+  assert.equal(p.status(), 'unjudged 1');
+  assert.equal(judge(rest, untouched('AC-01')).code, 0);
+  assert.deepEqual(p.record(-1 + p.evidence().length).acs.map((ac) => ac.reach), [undefined, 'It counts the lines.', undefined]);
 });
 
 test('verdicts that leave out, repeat or invent an AC are not recorded', () => {

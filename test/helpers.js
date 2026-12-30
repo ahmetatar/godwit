@@ -244,3 +244,6 @@ function project(from) {
 
 export const verdict = (ac, value = 'pass', reason = `Saw ${ac}.`) => ({ ac, verdict: value, reason });
 export const passAll = { verdicts: ['AC-01', 'AC-02', 'AC-03'].map((ac) => verdict(ac)) };
+/** The same after a fix: each AC says how the diff can touch it. */
+export const passAgain = { verdicts: passAll.verdicts.map((v) => ({ ...v, reach: 'It reads the changed line.' })) };
+export const untouched = (ac, why = `${ac} reads another line.`) => ({ ac, why });

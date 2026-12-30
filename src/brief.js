@@ -70,15 +70,15 @@ export function evaluatorBrief(project, id, { local }) {
   const scope = ['--', '.', `:(exclude)${FEATURES}`, ...project.testRoots.map((r) => `:(exclude)${r}`), ...LOCKFILES.map((f) => `:(exclude,glob)**/${f}`)];
   const mine = new Set(judgedAcs(spec));
   const acs = spec.acs.filter((ac) => mine.has(ac.id));
-  const failed = new Set(mustJudge(before, acs.map((ac) => ac.id)));
+  const must = new Set(mustJudge(before, acs));
   const line = (ac) => `${ac.id} ${ac.title}. ${ac.tests.length ? `Its test tries: ${ac.example}${ac.inputs ? `; generates ${ac.inputs}` : ''} (${ac.tests.join(', ')})` : `No test, only you check it: ${ac.example}`}`;
-  const again = acs.filter((ac) => !failed.has(ac.id));
+  const again = acs.filter((ac) => !must.has(ac.id));
   return fit([
     `# Judge ${id}: ${spec.title}`,
     `Commit ${short(tests.commit)}. Every gate and AC test passes on it (${tests.path}).`,
-    `## Judge these\n\n${bullets(acs.filter((ac) => failed.has(ac.id)).map(line)).join('\n') || 'None by themselves.'}`,
+    `## Judge these\n\n${bullets(acs.filter((ac) => must.has(ac.id)).map(line)).join('\n') || 'None by themselves.'}`,
     ...(before ? [
-      `## Passed on ${short(before.commit)}\n\nJudge again those the diff below can touch, and list the others as untouched.\n\n${bullets(again.map(line)).join('\n') || 'None.'}`,
+      `## Passed on ${short(before.commit)}\n\nBefore you run anything, trace each through the diff below. Judge it again when the diff can touch it, and say how in \`reach\`. Otherwise list it as untouched, and say why it cannot.\n\n${bullets(again.map(line)).join('\n') || 'None.'}`,
       ...(before.faults.length ? [`## Faults against the quality policy, last time\n\n${bullets(before.faults.map((f) => `${f.what} (rule: ${f.rule})`)).join('\n')}`] : []),
     ] : []),
     `## How to run the product\n\n${project.product}`,
@@ -88,7 +88,10 @@ export function evaluatorBrief(project, id, { local }) {
   ]);
 }
 
-/** The ACs that need a new verdict whatever the diff is: those without a passing one. */
-export function mustJudge(before, ids) {
-  return ids.filter((ac) => before?.acs.find((v) => v.id === ac)?.verdict !== 'pass');
+/**
+ * The ids of the ACs that need a new verdict whatever the diff is: those without a passing one, and those without a test,
+ * since nothing else would notice that the evaluator was wrong to keep the old one.
+ */
+export function mustJudge(before, acs) {
+  return acs.filter((ac) => !ac.tests.length || before?.acs.find((v) => v.id === ac.id)?.verdict !== 'pass').map((ac) => ac.id);
 }

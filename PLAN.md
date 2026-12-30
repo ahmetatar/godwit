@@ -164,6 +164,9 @@ In four build sessions with acproof the evaluator took 14 to 26% of the tokens. 
   2. The CLI gives the evaluator the ACs that failed and the diff since its last verdicts.
   3. The evaluator judges those ACs, and any other the diff can touch. For the rest it records that the diff cannot touch
      them, and their verdicts carry over to the new commit, with the commit they were made on.
+  4. For each AC that passed before it gives its reason either way: how the diff can touch it, or why it cannot. The CLI
+     refuses an answer without one, and the pull request shows why an AC was not judged again.
+  5. An AC without a test is always judged again: nothing else would notice that it was wrong to keep it.
 
 What the second can miss: a fix that breaks another AC in a way neither its test nor the evaluator's reading of the diff shows.
 

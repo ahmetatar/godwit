@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { makeProject, passAll, verdict } from './helpers.js';
+import { makeProject, passAgain, untouched, verdict } from './helpers.js';
 
 let p;
 beforeEach(() => {
@@ -23,9 +23,11 @@ test('a check that fails only in CI goes back to the builder with its log', () =
 
   p.product('orders-find', 'orders-list', 'locale');
   p.godwit(['verify', 'orders']);
-  p.godwit(['judge', 'orders'], { input: { verdicts: [verdict('AC-01')], untouched: ['AC-02', 'AC-03'] } });
+  p.godwit(['judge', 'orders'], { input: { verdicts: [{ ...verdict('AC-01'), reach: 'It reads the locale.' }, verdict('AC-03')], untouched: [untouched('AC-02', 'Its line is as it was.')] } });
   assert.equal(p.status(), 'passed 1');
   p.godwit(['pr', 'orders']);
+  assert.match(p.hub().pulls[0].body, /AC-02 [^\n]*; not judged again: Its line is as it was\.\)/);
+  assert.equal(p.hub().pulls[0].body.match(/not judged again/g).length, 1);
   assert.equal(p.hub().pulls.length, 1);
   p.ci('success');
   assert.equal(p.status(), 'done 0');
@@ -71,7 +73,7 @@ test('the fourth failure in CI blocks; failures of commits on the way to a fix d
     p.ci('failure'); // pushed with no verdict yet
     p.godwit(['verify', 'orders']);
     p.ci('failure'); // the same
-    p.godwit(['judge', 'orders'], { input: passAll });
+    p.godwit(['judge', 'orders'], { input: passAgain });
     p.godwit(['pr', 'orders']);
   }
   assert.equal(p.status(), 'blocked 1');

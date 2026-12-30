@@ -26,7 +26,7 @@ function passedBody(project, id, spec, local) {
   const people = spec.acs.filter((ac) => ac.check === 'person');
   const rows = spec.acs.filter((ac) => ac.check !== 'person').map((ac) => {
     const v = verdicts.acs.find((x) => x.id === ac.id);
-    return `| ${ac.id} ${cell(ac.title)} | ${ac.tests.length ? `passed on ${short(tests.commit)}` : 'none'} | ${cell(v.reason)} (${short(v.commit)}) |`;
+    return `| ${ac.id} ${cell(ac.title)} | ${ac.tests.length ? `passed on ${short(tests.commit)}` : 'none'} | ${cell(v.reason)} (${short(v.commit)}${v.untouched ? `; not judged again: ${cell(v.untouched)}` : ''}) |`;
   });
   return [
     markerOf('passed', local),

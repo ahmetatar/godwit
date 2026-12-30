@@ -1,6 +1,6 @@
 {
   "name": "godwit",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "The CLI of the godwit plugin: names the next step of a feature and is the only one that says done.",
   "license": "MIT",
