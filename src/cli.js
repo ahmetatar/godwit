@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { builderBrief, evaluatorBrief } from './brief.js';
+import { beforeChange, changeBrief, changeSpec } from './change.js';
 import { check } from './check.js';
 import { EXIT, GodwitError, bullets, print, short, sleep, warn } from './core.js';
 import { SCHEMAS, formatCard } from './docs.js';
@@ -40,12 +41,18 @@ const COMMANDS = {
     run: ({ project, id }) => verify(project, id),
   },
   brief: {
-    usage: 'godwit brief <builder|evaluator> <id>',
-    summary: 'What the builder or the evaluator starts from',
+    usage: 'godwit brief <builder|evaluator|change> <id>',
+    summary: 'What the builder, the evaluator or a change of the spec starts from',
     run({ cwd, positionals: [role, ...rest] }) {
-      if (!['builder', 'evaluator'].includes(role)) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
+      if (!['builder', 'evaluator', 'change'].includes(role)) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
       const id = requireId(rest, this.usage);
       const project = openProject(cwd);
+      if (role === 'change') {
+        const first = beforeChange(project, id);
+        if (first) return show(id, first, `godwit brief change ${id}`);
+        print(changeBrief(project, id));
+        return EXIT.DONE;
+      }
       const step = nextStep(project, id);
       const states = role === 'builder' ? ['unbuilt', 'failing', 'ci-failed', 'conflict'] : ['unjudged'];
       if (!states.includes(step.state)) {
@@ -53,6 +60,16 @@ const COMMANDS = {
         return EXIT.AGENT;
       }
       print(role === 'builder' ? builderBrief(project, id, step) : evaluatorBrief(project, id, step));
+      return EXIT.DONE;
+    },
+  },
+  change: {
+    usage: 'godwit change <id>   (what the human asked for on stdin)',
+    summary: 'Lock the spec and tests as they were changed on the feature\'s branch; merging its pull request approves them',
+    run({ project, id }) {
+      const { files, problem } = changeSpec(project, id, readFileSync(0, 'utf8'));
+      print(`Locked, with what the human asked for:`, ...bullets(files));
+      if (problem) warn(`Committed, but not pushed: ${problem}`);
       return EXIT.DONE;
     },
   },
@@ -88,14 +105,16 @@ const COMMANDS = {
     },
   },
   check: {
-    usage: 'godwit check [--head <commit>] [--branch <name>] [--part <n>/<of>]',
+    usage: 'godwit check [--head <commit>] [--branch <name>] [--part <n>/<of>] [--wait <seconds>]',
     summary: 'CI: hold every rule again on the pull request merged with the base',
-    options: { head: { type: 'string' }, branch: { type: 'string' }, part: { type: 'string' } },
+    options: { head: { type: 'string' }, branch: { type: 'string' }, part: { type: 'string' }, wait: { type: 'string' } },
     run({ cwd, values }) {
       const part = partOf(values.part ?? '1/1');
       if (!part) throw new GodwitError(`Usage: ${this.usage}, with n from 1 to of`, EXIT.USAGE);
+      const wait = Number(values.wait ?? 0);
+      if (!Number.isInteger(wait) || wait < 0) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
       const project = openProject(cwd);
-      return check(project, { head: values.head ?? 'HEAD', branch: values.branch ?? currentBranch(project.root), part });
+      return check(project, { head: values.head ?? 'HEAD', branch: values.branch ?? currentBranch(project.root), part, wait });
     },
   },
   lock: {
@@ -138,11 +157,11 @@ function partOf(text) {
 }
 
 /** The commands whose only argument is a feature's id. */
-const WITH_ID = ['next', 'status', 'verify', 'judge', 'pr', 'wait', 'lock'];
+const WITH_ID = ['next', 'status', 'verify', 'change', 'judge', 'pr', 'wait', 'lock'];
 
-function show(id, { state, code, reasons, steps }) {
+function show(id, { state, code, reasons, steps }, again = 'godwit next') {
   print(`${id}: ${state}`, ...bullets(reasons));
-  if (steps.length) print('', code === EXIT.AGENT ? 'Do this, then ask godwit next again:' : 'For the human:', ...steps.map((s, i) => `${i + 1}. ${s}`));
+  if (steps.length) print('', code === EXIT.AGENT ? `Do this, then ask ${again} again:` : 'For the human:', ...steps.map((s, i) => `${i + 1}. ${s}`));
   return code;
 }
 

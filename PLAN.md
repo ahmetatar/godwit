@@ -13,7 +13,8 @@ for the projects that use it.
 
 - One run builds one feature. It may take hours. Building a whole product in one run is not a goal.
 - Features are built one after another by default. Only those on separate screens or modules run side by side.
-- The human acts twice: approves the spec, merges the result. In between only a `blocked` feature needs them.
+- The human acts twice: approves the spec, merges the result. In between only a `blocked` feature needs them. Wanting
+  something else at the end costs them one sentence, and no merge more.
 - "Done" is precise before the work starts, and proven for the code that is merged.
 - Works in Claude Code cloud sessions, and the same way on a local machine.
 - No drift and no lost work: after a compaction, a lost VM or a usage limit, the run goes on from the last pushed slice
@@ -49,14 +50,16 @@ for the projects that use it.
 | No `bin/` directory: claude.ai does not install a plugin that has one. | design |
 | The plugin's SessionStart hook puts the CLI's folder on the PATH, so every agent types `godwit`. Works in a local session and in its agents; not measured in the cloud. | design |
 | A feature is `blocked` after 5 failed rounds, or when CI has failed more than 3 times. The 5 is a first choice, to be set by the runs of step 2. | design |
+| A change of an approved spec is made on the feature's branch and approved by the merge of its pull request, which shows it first. A spec pull request of its own for one sentence was too slow. | human |
+| `decisions.md` never gets to the base: it is taken out before the pull request is shown, which keeps its text. | human |
 | Setup works in a repository with code and in an empty one, from the first version. | human |
 | Pull request previews are a separate, loosely coupled plugin that adds a workflow to the project's CI. | human |
 | godwit does not know the preview plugin: they meet only on GitHub. `next` waits for every required check. | design |
 
 What follows from approval by merge: every human decision is a merge, so nothing depends on a command typed in one session.
-A spec is approved when its `lock.json` is on the remote base branch. Changing an approved spec is a new spec pull
-request. Acceptance criteria (ACs) only a person can check are listed at the top of the feature's pull request, and
-merging it signs them off.
+A spec is approved when its `lock.json` is on the remote base branch. A change of it is approved by the same merge as the
+code ([A change at the end](#a-change-at-the-end)). Acceptance criteria (ACs) only a person can check are listed at the top of
+the feature's pull request, and merging it signs them off.
 
 ## Setup
 
@@ -119,6 +122,20 @@ The run ends with a pull request whose CI has passed. It shows at the top:
 - the ACs only a person can check, with the commit, the steps and the expected result
 - the choices the agent made that the spec left open (from `decisions.md`)
 - for a `blocked` feature, a draft with the one decision it needs
+
+### A change at the end
+
+The human reads the pull request and wants something else. `/godwit:change <id> <what should change>`, as often as they like:
+
+1. The session changes the spec and its AC tests on the feature's branch, and takes the choices it overrules out of
+   `decisions.md`. `godwit change` locks them again with the human's words, commits and pushes.
+2. The run goes on: the builder gets the change as its reason, every gate and AC test runs again, and the rounds count from zero.
+   The evaluator judges the ACs whose text or test changed, and those the diff or the changed spec can touch.
+3. The same pull request shows, before anything else, what was asked for and the whole difference from the spec on the base.
+   Merging it approves both. After the merge, a change is a new pull request, made the same way.
+
+What this gives up: the CLI cannot tell a change the human asked for from one an agent made up. `check` passes a changed spec only
+when the pull request shows it, so the wall against an easier spec is the human who reads that part.
 
 ## Layers
 
@@ -192,7 +209,7 @@ missing in a Project's thread. A thin one can call the same `next` later, if nee
 
 `check` is one required check on the base branch. It passes when, on the pull request merged with the base:
 
-1. the spec, its tests and the gates are as approved (`lock.json`)
+1. the spec, its tests and the gates are as approved (`lock.json`), or as the pull request shows they were changed
 2. the gates pass: build, lint, unit tests
 3. the AC tests of this feature and of every finished one pass, ui-verify's measurements among them
 4. every AC has a passing verdict for this code, made on it or carried over to it; those for a person are listed
@@ -267,8 +284,8 @@ architecture.md             the project's policy (locked after the first approve
 docs/features/PLAN.md       features and their dependencies
 docs/features/<id>/
   spec.md                   ACs                                               (locked)
-  lock.json                 hashes of the spec, its tests and the gates       (written by the CLI)
-  decisions.md              decision, reason, rejected option; only added to
+  lock.json                 hashes of the spec, its tests and the gates, and what was asked to change (written by the CLI)
+  decisions.md              decision, reason, rejected option; on the branch only, until the pull request shows it
   evidence/                 test results and verdicts, failed ones too, per commit (written by the CLI)
 ```
 

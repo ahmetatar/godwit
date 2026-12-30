@@ -25,7 +25,8 @@ fix. If you cannot fix it, push what you have and say what you tried.
 
 - Build the behaviour for every input an AC covers. An independent evaluator tries others than the test's, and reads the code.
 - Never special-case a test: no branch on its inputs, names or environment, no hard-coded result.
-- Never change the spec, anything in the test roots, `architecture.md` or the godwit workflow. When an AC test looks wrong, leave
+- Never change the spec, anything in the test roots, `architecture.md` or the godwit workflow, and never run `godwit change`:
+  only the human changes what the feature should do. When an AC test looks wrong, leave
   it failing and say why.
 - Keep the quality policy in `architecture.md`.
 - You decide how. Where the spec leaves the behaviour open, choose, and add it at the end of `docs/features/<id>/decisions.md`:

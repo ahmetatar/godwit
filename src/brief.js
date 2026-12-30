@@ -1,6 +1,6 @@
 import { bullets, short } from './core.js';
 import { failures } from './evidence.js';
-import { forkPoint, git } from './git.js';
+import { forkPoint, git, isAncestor } from './git.js';
 import { failureLog, slugOf } from './github.js';
 import { MAX_ROUNDS, judgedAcs } from './state.js';
 import { FEATURES, paths, readable, specAt, testCommand } from './project.js';
@@ -55,18 +55,31 @@ function reasonFor(project, id, { state, reasons, local, failed }) {
     const unique = [...new Map(outputs.map((r) => [r.command, r])).values()];
     return [`Round ${local.rounds} of ${MAX_ROUNDS} failed. ${fix}`, bullets(reasons).join('\n'), ...unique.map((r) => `### ${r.command}\n\n${r.output}`)].join('\n\n');
   }
+  if (local?.change && !local.records.length) {
+    const since = sinceOf(project, local);
+    return `The human changed the spec, last of all: "${local.change.asked.at(-1)}". Make the product do what it says now, and leave the rest as it is. What changed in the spec:\n\n${specDiff(project, id, since)}`;
+  }
   const last = local?.records.at(-1);
   return last && failures(last).length
     ? `The code changed since the last failure (${last.name}) and was not verified. Go on from there:\n\n${bullets(failures(last)).join('\n')}`
     : 'The feature is not finished. Go on from the commits above, or start it.';
 }
 
+/** The commit of the last verdicts, or where the branch left the base: what is judged or merged up to there is not new. */
+function sinceOf({ root, baseRef }, { before }) {
+  const point = forkPoint(root, baseRef, 'HEAD');
+  return before && !isAncestor(root, before.commit, point) ? before.commit : point;
+}
+
+const specDiff = (project, id, since) => git(project.root, 'diff', since, 'HEAD', '--', paths(id).spec);
+
 /** The evaluator's start: which ACs to judge, what their tests try, and the code to read. */
 export function evaluatorBrief(project, id, { local }) {
-  const { root, baseRef } = project;
+  const { root } = project;
   const spec = specAt(project, 'HEAD', id);
   const { before, tests } = local;
-  const since = before?.commit ?? forkPoint(root, baseRef, 'HEAD');
+  const since = sinceOf(project, local);
+  const newSpec = before && before.lock !== local.lock.hash ? specDiff(project, id, since) : '';
   const scope = ['--', '.', `:(exclude)${FEATURES}`, ...project.testRoots.map((r) => `:(exclude)${r}`), ...LOCKFILES.map((f) => `:(exclude,glob)**/${f}`)];
   const mine = new Set(judgedAcs(spec));
   const acs = spec.acs.filter((ac) => mine.has(ac.id));
@@ -78,12 +91,13 @@ export function evaluatorBrief(project, id, { local }) {
     `Commit ${short(tests.commit)}. Every gate and AC test passes on it (${tests.path}).`,
     `## Judge these\n\n${bullets(acs.filter((ac) => must.has(ac.id)).map(line)).join('\n') || 'None by themselves.'}`,
     ...(before ? [
-      `## Passed on ${short(before.commit)}\n\nBefore you run anything, trace each through the diff below. Judge it again when the diff can touch it, and say how in \`reach\`. Otherwise list it as untouched, and say why it cannot.\n\n${bullets(again.map(line)).join('\n') || 'None.'}`,
+      `## Passed on ${short(before.commit)}\n\nBefore you run anything, trace each through the diff below${newSpec ? ' and the change of the spec' : ''}. Judge it again when the diff can touch it, and say how in \`reach\`. Otherwise list it as untouched, and say why it cannot.\n\n${bullets(again.map(line)).join('\n') || 'None.'}`,
       ...(before.faults.length ? [`## Faults against the quality policy, last time\n\n${bullets(before.faults.map((f) => `${f.what} (rule: ${f.rule})`)).join('\n')}`] : []),
     ] : []),
     `## How to run the product\n\n${project.product}`,
     `## Quality policy\n\n${project.policy}`,
     specPart(project, id),
+    ...(newSpec ? [{ title: `## What the human changed in the spec since your last verdicts`, text: newSpec, command: `git diff ${short(since)} HEAD -- ${paths(id).spec}` }] : []),
     { title: `## The diff since ${before ? 'your last verdicts' : 'the base'} (without specs, AC tests and lock files)`, text: git(root, 'diff', since, 'HEAD', ...scope), command: `git diff ${short(since)} HEAD ${scope.map((s) => (s.startsWith(':') ? `'${s}'` : s)).join(' ')}` },
   ]);
 }

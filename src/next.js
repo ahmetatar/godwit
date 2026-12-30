@@ -1,7 +1,7 @@
 import { EXIT, GodwitError, short } from './core.js';
 import { commitOf, commitsTouching, currentBranch, dirtyPaths, fetchOrigin, forkPoint, git, isAncestor, readAt } from './git.js';
 import { checksOn, openPull, requiredChecks, slugOf } from './github.js';
-import { lockAt } from './lock.js';
+import { follows, lockAt } from './lock.js';
 import { branchOf, paths, planAt } from './project.js';
 import { MAX_ROUNDS, isFinished, stateAt } from './state.js';
 
@@ -34,7 +34,8 @@ export function nextStep(project, id) {
   if (!feature) return human('unplanned', [`${id} is not in the plan on ${baseRef}`], ['Add it to the plan and merge that.']);
   const approved = lockAt(project, baseRef, id);
   if (!approved) return human('unapproved', [`${paths(id).lock} is not on ${baseRef}`], ['Merge the pull request that holds the spec and its lock.json: merging approves it.']);
-  if (isFinished(project, baseRef, id)) return { state: 'merged', code: EXIT.DONE, reasons: [], steps: [] };
+  const changed = [branch, `origin/${branch}`].some((b) => lockAt(project, b, id)?.change?.from === approved.hash);
+  if (isFinished(project, baseRef, id) && !changed) return { state: 'merged', code: EXIT.DONE, reasons: [], steps: [] };
   const waiting = feature.depends.filter((d) => !isFinished(project, baseRef, d));
   if (waiting.length) return human('waiting', waiting.map((d) => `${id} depends on ${d}, which is not merged`), ['Build and merge them first.']);
 
@@ -49,7 +50,7 @@ export function nextStep(project, id) {
   if (dirty.length) return agent('uncommitted', [`uncommitted: ${some(dirty)}`], [`Commit it (or remove what does not belong), then: git push origin HEAD:refs/heads/${branch}`]);
   const remote = commitOf(root, `origin/${branch}`);
   if (remote && !isAncestor(root, remote, 'HEAD')) return agent('behind', [`origin/${branch} has commits this branch does not`], [`git merge --no-edit origin/${branch}`]);
-  if (lockAt(project, 'HEAD', id)?.hash !== approved.hash) {
+  if (!follows(lockAt(project, 'HEAD', id), approved)) {
     if (!isAncestor(root, baseRef, 'HEAD')) return agent('outdated', [`${baseRef} has another approval of ${id}`], [`git merge --no-edit ${baseRef}`]);
     return agent('broken', [`${paths(id).lock} is not the approved one`], [restore(root, baseRef, [paths(id).lock]), commitRestored]);
   }
@@ -63,7 +64,13 @@ export function nextStep(project, id) {
   if (local.name === 'broken') {
     const guarded = local.reasons.flatMap((r) => r.match(/^(.*) is not this branch's to change$/)?.[1] ?? []);
     if (!guarded.length) return human('broken', local.reasons, [`Lock the spec again on a branch of its own (godwit lock ${id}) and merge that.`], { local });
-    return agent('broken', local.reasons, [restore(root, forkPoint(root, baseRef, 'HEAD'), guarded), commitRestored], { local });
+    const { change } = local;
+    const isChanged = (p) => change && (p in local.lock.files || p in change.files);
+    const back = [
+      [change?.commit, guarded.filter(isChanged)],
+      [forkPoint(root, baseRef, 'HEAD'), guarded.filter((p) => !isChanged(p))],
+    ].filter(([, files]) => files.length).map(([ref, files]) => restore(root, ref, files));
+    return agent('broken', local.reasons, [back.join(' && '), commitRestored], { local });
   }
   if (local.name !== 'passed' && local.name !== 'unjudged' && local.rounds >= MAX_ROUNDS) {
     return blocked(project, id, local, [`${local.rounds} rounds failed`, ...(local.reasons.length ? local.reasons : ['the last fix was not verified'])]);
@@ -85,7 +92,7 @@ export function nextStep(project, id) {
     const count = failedInCi(project, id, slug, checks.map((c) => c.name));
     if (count > MAX_CI_FIXES) return blocked(project, id, local, [`CI failed ${count} times`, ...reasons], pull);
   }
-  if (pull.draft || !pull.body.includes(markerOf('passed', local))) return showIt();
+  if (pull.draft || !pull.body.includes(markerOf('passed', local)) || readAt(root, 'HEAD', paths(id).decisions) !== null) return showIt();
   if (failed.length) return agent('ci-failed', reasons, build, { local, pull, failed });
   if (pull.mergeable === false) return agent('conflict', [`the branch conflicts with ${baseRef}`], build, { local, pull });
   const running = checks.filter((c) => c.state === 'running').map((c) => c.name);
@@ -123,7 +130,7 @@ function failedInCi(project, id, slug, names) {
   const { root, baseRef } = project;
   const head = git(root, 'rev-parse', 'HEAD');
   const approval = lockAt(project, 'HEAD', id).hash;
-  const candidates = commitsTouching(root, forkPoint(root, baseRef, 'HEAD'), 'HEAD', paths(id).evidence);
+  const candidates = commitsTouching(root, forkPoint(root, baseRef, 'HEAD'), 'HEAD', paths(id).evidence, paths(id).decisions);
   return [...new Set([...candidates, head])]
     .filter((sha) => {
       const then = stateAt(project, sha, id);
@@ -132,7 +139,7 @@ function failedInCi(project, id, slug, names) {
     .filter((sha) => checksOn(slug, sha, names).some((c) => c.state === 'failed')).length;
 }
 
-const some = (list, max = 5) => list.slice(0, max).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '');
+export const some = (list, max = 5) => list.slice(0, max).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '');
 
 export function requireBranch(project, id) {
   const branch = branchOf(id);

@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read # whether the pull request shows a changed spec
 
 jobs:
   part:
@@ -34,8 +35,9 @@ jobs:
 
       # an exact version, never a branch
       - name: godwit check
-        run: npx --yes github:ahmetatar/godwit#v0.3.2 check --head "$HEAD" --branch "$BRANCH" --part "$PART"
+        run: npx --yes github:ahmetatar/godwit#v0.4.0 check --head "$HEAD" --branch "$BRANCH" --part "$PART" --wait 300
         env:
+          GH_TOKEN: ${{ github.token }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BRANCH: ${{ github.head_ref }}
           PART: ${{ matrix.part }}/${{ strategy.job-total }}

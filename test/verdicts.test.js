@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { makeProject, passAll, untouched, verdict } from './helpers.js';
+import { makeProject, passAgain, passAll, untouched, verdict } from './helpers.js';
 
 let p;
 beforeEach(() => { p = makeProject({ approved: true }); });
@@ -37,6 +37,29 @@ test('notes in decisions.md change no verdict, and the pull request shows them',
   assert.equal(p.status(), 'passed 1');
   p.godwit(['pr', 'orders']);
   assert.match(p.hub().pulls[0].body, /Sorted by date/);
+});
+
+test('decisions.md is taken out when the pull request shows it, and what a later fix adds joins the text', () => {
+  const file = 'docs/features/orders/decisions.md';
+  p.start();
+  p.write(file, '# Decisions\n\n- Sorted by date.\n');
+  p.pass();
+  p.godwit(['pr', 'orders']);
+  assert.equal(p.git('ls-tree', '--name-only', 'origin/feature/orders', '--', file), '');
+  assert.equal(p.status(), 'waiting-for-ci 1');
+  p.ci('failure');
+  assert.equal(p.status(), 'ci-failed 1');
+
+  p.write(file, '# Decisions\n\n- Pages of 20.\n');
+  p.product('orders-find', 'orders-list', 'fix');
+  p.godwit(['verify', 'orders']);
+  p.godwit(['judge', 'orders'], { input: passAgain });
+  p.godwit(['pr', 'orders']);
+  assert.match(p.hub().pulls[0].body, /left it open\n\n- Sorted by date\.\n- Pages of 20\.\n\n/);
+  p.ci('success');
+  assert.equal(p.status(), 'done 0');
+  p.merge();
+  assert.equal(p.git('ls-tree', '--name-only', 'origin/main', '--', file), '');
 });
 
 test('after a fix the failed ACs and those without a test are judged; the others may keep their verdict and its commit', () => {

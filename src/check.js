@@ -1,16 +1,21 @@
-import { EXIT, bullets, print, warn } from './core.js';
+import { EXIT, bullets, print, sleep, warn } from './core.js';
 import { changedFiles, commitOf, forkPoint, rewritten } from './git.js';
-import { lockAt, lockProblems, lockedIds } from './lock.js';
+import { openPull, slugOf } from './github.js';
+import { changeAt, follows, lockAt, lockProblems, lockedIds } from './lock.js';
 import { FEATURES, branchOf, paths, requireBase, specAt } from './project.js';
+import { changeMarker } from './pull.js';
 import { passTogether, runAcs, runGates, runner } from './run.js';
 import { isFinished, stateAt } from './state.js';
+
+const POLL = 10_000;
 
 /**
  * What CI holds on every pull request. The working tree is the pull request merged with the base; `head` is the
  * pull request's own last commit, which the verdicts are for. `part`: which share of the AC tests runs here, for CI jobs
- * side by side; the first one also holds the rules and runs the gates.
+ * side by side; the first one also holds the rules and runs the gates. `wait`: how many seconds the pull request may take
+ * to show a changed spec, since its text follows the push that starts CI.
  */
-export function check(project, { head, branch, part = { number: 1, of: 1 } }) {
+export function check(project, { head, branch, part = { number: 1, of: 1 }, wait = 0 }) {
   requireBase(project);
   if (!commitOf(project.root, head)) {
     warn(`${head} is not here: fetch the full history (actions/checkout with fetch-depth: 0).`);
@@ -50,6 +55,9 @@ export function check(project, { head, branch, part = { number: 1, of: 1 } }) {
     fail(id, failed.map((ac) => `${ac.id} fails\n${ac.runs.filter((r) => r.code !== 0).map((r) => r.output).join('\n')}`));
   }
 
+  const changes = part.number === 1 ? built.filter((id) => changeAt(project, head, id)) : [];
+  if (!problems.length) for (const id of changes) fail(id, unshown(project, head, branch, id, wait));
+
   if (problems.length) {
     warn('', 'godwit check failed:', ...bullets(problems));
     return EXIT.AGENT;
@@ -58,6 +66,7 @@ export function check(project, { head, branch, part = { number: 1, of: 1 } }) {
     print('', `godwit check: part ${part.number} of ${part.of} passed.`);
     if (part.number > 1) return EXIT.DONE;
   }
+  for (const id of changes) print('', `${id}: merging approves its changed spec. The human asked for:`, ...bullets(changeAt(project, head, id).asked));
   for (const id of built) {
     const people = specAt(project, head, id).acs.filter((ac) => ac.check === 'person');
     if (people.length) print('', `${id}: merging signs off what only a person can check:`, ...bullets(people.map((ac) => `${ac.id} ${ac.title}`)));
@@ -70,11 +79,25 @@ export function check(project, { head, branch, part = { number: 1, of: 1 } }) {
 function buildProblems(project, head, id) {
   const approved = lockAt(project, project.baseRef, id);
   if (!approved) return [`its spec is not approved: ${paths(id).lock} is not on ${project.baseRef}`];
-  if (lockAt(project, head, id)?.hash !== approved.hash) return [`${paths(id).lock} is not the one on ${project.baseRef}`];
+  if (!follows(lockAt(project, head, id), approved)) return [`${paths(id).lock} is not the one on ${project.baseRef}`];
   const lost = rewritten(project.root, forkPoint(project.root, project.baseRef, head), head, paths(id).evidence);
   const { name, reasons } = stateAt(project, head, id);
   return [
     ...lost.map((p) => `${p} was changed or removed after it was recorded`),
     ...(name === 'passed' ? [] : [`${name}${reasons.length ? `: ${reasons.join('; ')}` : ''}`]),
   ];
+}
+
+/** A spec may change on its feature's branch only where the human who merges it sees that. */
+function unshown(project, head, branch, id, wait) {
+  const marker = changeMarker(lockAt(project, head, id));
+  const slug = slugOf(project.root);
+  const isShown = () => openPull(slug, branch)?.body.includes(marker);
+  const end = Date.now() + wait * 1000;
+  let shown = isShown();
+  while (!shown && Date.now() < end) {
+    sleep(POLL);
+    shown = isShown();
+  }
+  return shown ? [] : ['its spec was changed, and the pull request does not show that: godwit pr writes it'];
 }

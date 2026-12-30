@@ -85,8 +85,11 @@ export function forkPoint(root, baseRef, ref) {
 /** Files under `dir` that a commit in from..to changed or removed after they were added. */
 export const rewritten = (root, from, to, dir) => [...new Set(lines(git(root, 'log', '-m', '--first-parent', '--format=', '--name-only', '--no-renames', '--diff-filter=MDT', `${from}..${to}`, '--', dir)))];
 
-/** The commits of a branch since it left the base that touched `dir`, oldest first. */
-export const commitsTouching = (root, from, to, dir) => lines(git(root, 'log', '--reverse', '--first-parent', '--format=%H', `${from}..${to}`, '--', dir));
+/** The commits of a branch since it left the base that touched one of `paths`, oldest first. */
+export const commitsTouching = (root, from, to, ...paths) => lines(git(root, 'log', '--reverse', '--first-parent', '--format=%H', `${from}..${to}`, '--', ...paths));
+
+/** Those that removed `path`, oldest first. */
+export const commitsRemoving = (root, from, to, path) => lines(git(root, 'log', '--reverse', '--first-parent', '--no-renames', '--diff-filter=D', '--format=%H', `${from}..${to}`, '--', path));
 
 /**
  * Whether what was found on commit `from` still holds on `to`: nothing but notes changed since, or the only other

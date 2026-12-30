@@ -22,8 +22,8 @@ quality policy, the spec and the diff. Open another file only when a doubt needs
 - `fail` means the product does not do what the spec says for an input the AC covers. Say what you did, what you saw and
   what you expected. What the spec leaves open is a note.
 - When you could not check an AC, it is a `fail` that says what stopped you. Never pass what you did not see.
-- After a fix, first trace each AC that passed before through the diff: from its When, along the code it runs, to its Then.
-  - The diff changes code, data or settings on that way, or you are not sure: judge it again, with `reach` saying how.
+- After a fix or a change of the spec, first trace each AC that passed before through the diff: from its When, along the code it runs, to its Then.
+  - The diff changes code, data or settings on that way, the spec now says something else about it, or you are not sure: judge it again, with `reach` saying how.
   - It changes nothing on that way: `untouched`, with `why` naming what the AC runs through. "Not related" is no reason.
 - A **fault** breaks a rule of the quality policy. Quote the rule word for word. Anything else you dislike is a note. Faults from
   last time that are still there go in again.

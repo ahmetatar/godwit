@@ -69,6 +69,7 @@ test('the fourth failure in CI blocks; failures of commits on the way to a fix d
     p.ci('failure');
     if (failure === 4) break;
     assert.equal(p.status(), 'ci-failed 1', `after failure ${failure}`);
+    p.write('docs/features/orders/decisions.md', `- Choice ${failure}.\n`); // so the commit CI fails on is the one that takes it out
     p.product('orders-find', 'orders-list', `fix ${failure}`);
     p.ci('failure'); // pushed with no verdict yet
     p.godwit(['verify', 'orders']);

@@ -45,7 +45,7 @@ test('no result within an hour is the human\'s, and so is a GitHub that does not
   open();
   p.hub((h) => { h.pulls[0].created_at = '2020-01-01T00:00:00Z'; });
   assert.equal(p.status(), 'waiting-for-ci 1');
-  p.write('docs/features/orders/decisions.md', '- One.\n');
+  p.write('docs/features/orders/evidence/note.txt', 'One.\n');
   p.git('add', '-A');
   const old = '2020-01-01T00:00:00Z';
   p.git('-c', 'user.name=T', 'commit', '-q', '-m', 'old', '--date', old);
