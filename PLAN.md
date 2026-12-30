@@ -40,6 +40,8 @@ for the projects that use it.
 | Features and dependencies are in one `docs/features/PLAN.md`: what touches the same place shows only side by side. | design |
 | Merging another feature does not undo a verdict; CI proves the merged code with every feature's tests. | design |
 | Three agents: spec reviewer, builder, evaluator. | human |
+| The builder runs on Sonnet, the spec reviewer and the evaluator on Opus, each set in its agent definition. | human |
+| The human opens the spec session on Opus. The driver names no model when it starts an agent: that would override the definition. | design |
 | The evaluator judges an AC again only when it failed or a fix can touch it, and never tests the tests. | human |
 | The run ends when the pull request's CI has passed: the agent waits for it and fixes what fails. | human |
 | The thinnest whole loop is built first; other parts wait until a real run needs them. | human |
