@@ -6,6 +6,8 @@ import { git } from './git.js';
 
 /** The name of the CI job that runs `godwit check`. */
 export const CHECK = 'godwit check';
+/** The jobs that check runs in side by side: this and a number. CHECK waits for them, and only they have a log worth reading. */
+const PART = /^godwit part \d+$/;
 
 const ATTEMPTS = 3;
 
@@ -58,7 +60,7 @@ const FAILED = ['failure', 'timed_out', 'startup_failure', 'error'];
 const PASSED = ['success', 'neutral', 'skipped'];
 
 /**
- * The state of each named check on a commit: { name, state, job, url }. state: passed, failed or running; one that was
+ * The state of each named check on a commit: { name, state, url, jobs }; jobs: the failed ones, to read the logs of. state: passed, failed or running; one that was
  * cancelled or never started has no result yet, so it is running.
  */
 export function checksOn(slug, sha, names) {
@@ -69,13 +71,20 @@ export function checksOn(slug, sha, names) {
   return names.map((name) => {
     const found = [...runs, ...statuses].filter((c) => c.name === name);
     const failed = found.find((c) => FAILED.includes(c.result));
-    if (failed) return { name, state: 'failed', job: failed.job, url: failed.url };
-    return { name, state: found.length && found.every((c) => PASSED.includes(c.result)) ? 'passed' : 'running', job: null, url: found[0]?.url ?? null };
+    if (failed) {
+      const parts = name === CHECK ? runs.filter((c) => PART.test(c.name) && FAILED.includes(c.result)) : [];
+      return { name, state: 'failed', url: failed.url, jobs: parts.length ? parts : [failed] };
+    }
+    return { name, state: found.length && found.every((c) => PASSED.includes(c.result)) ? 'passed' : 'running', url: found[0]?.url ?? null, jobs: [] };
   });
 }
 
-/** The end of a failed check's log, when it is a GitHub Actions job; else where to read it. */
-export function failureLog(slug, check) {
-  const log = check.job ? api(`repos/${slug}/actions/jobs/${check.job}/logs`, { missing: '', raw: true }) : '';
-  return log ? tail(log.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /gm, ''), 80) : `No log to show: ${check.url ?? 'the check gives no address'}`;
+/** The end of each failed job's log, when it is a GitHub Actions job; else where to read it. */
+export function failureLog(slug, { jobs }) {
+  const lines = Math.min(80, Math.max(40, Math.floor(160 / jobs.length)));
+  return jobs.map(({ name, job, url }) => {
+    const log = job ? api(`repos/${slug}/actions/jobs/${job}/logs`, { missing: '', raw: true }) : '';
+    const text = log ? tail(log.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /gm, ''), lines) : `No log to show: ${url ?? 'the check gives no address'}`;
+    return jobs.length > 1 ? `#### ${name}\n\n${text}` : text;
+  }).join('\n\n');
 }

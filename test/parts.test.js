@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { runShell } from '../src/core.js';
 import { parseArchitecture, parsePlan, parseSpec } from '../src/docs.js';
 import { isMerge, sessionStart } from '../src/hook.js';
-import { testCommand } from '../src/project.js';
+import { manyCommand, testCommand } from '../src/project.js';
 import { ARCHITECTURE, makeProject, spec } from './helpers.js';
 
 test('architecture.md gives the base, the gates in order, the roots and the policy', () => {
@@ -20,6 +20,9 @@ test('architecture.md with a misspelt field, no gate or no place for the test fi
   assert.match(parseArchitecture(ARCHITECTURE.replace('Lint', 'Lnt')).errors[0], /^6:\d+ .*Lnt/);
   assert.match(parseArchitecture(ARCHITECTURE.replace('- **Lint:** `sh lint.sh`\n', '')).errors[0], /at least one of Build/);
   assert.match(parseArchitecture(ARCHITECTURE.replace('{path}', 'all')).errors[0], /One test file must hold/);
+  const many = (command) => parseArchitecture(ARCHITECTURE.replace('`sh {path}`', `\`sh {path}\`\n- **Many test files:** \`${command}\``));
+  assert.equal(many('sh all.sh {paths}').manyFiles, 'sh all.sh {paths}');
+  assert.match(many('sh all.sh {path}').errors[0], /Many test files must hold \{paths\}/);
 });
 
 test('a plan with an unknown dependency or a circle is refused', () => {
@@ -45,6 +48,11 @@ test('one test file\'s command names it by path, name or stem, quoted when it ha
   assert.equal(command('node --test {path}', 'test/a.b.js'), 'node --test test/a.b.js');
   assert.equal(command('cargo test --test {stem}', 'tests/orders_find.rs'), 'cargo test --test orders_find');
   assert.equal(command('run {name}', 'a dir/it\'s $1.js'), 'run \'it\'\\\'\'s $1.js\'');
+});
+
+test('the command for many test files names them all, with a space between them', () => {
+  assert.equal(manyCommand({ manyFiles: 'F="{paths}" make' }, ['test/a.js', 'test/b.js']), 'F="test/a.js test/b.js" make');
+  assert.equal(manyCommand({ manyFiles: 'run {paths}' }, ['a dir/$&.js', 'b.js']), 'run \'a dir/$&.js\' b.js');
 });
 
 test('a merge is refused however it is written; other work is not', () => {

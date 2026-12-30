@@ -44,6 +44,7 @@ for the projects that use it.
 | The human opens the spec session on Opus. The driver names no model when it starts an agent: that would override the definition. | design |
 | The evaluator judges an AC again only when it failed or a fix can touch it, and never tests the tests. | human |
 | The run ends when the pull request's CI has passed: the agent waits for it and fixes what fails. | human |
+| CI runs every finished feature's tests on every pull request: shared between jobs, and in each job by one command. Running only some of them waits until this is too slow. | human |
 | The thinnest whole loop is built first; other parts wait until a real run needs them. | human |
 | No `bin/` directory: claude.ai does not install a plugin that has one. | design |
 | The plugin's SessionStart hook puts the CLI's folder on the PATH, so every agent types `godwit`. Works in a local session and in its agents; not measured in the cloud. | design |
@@ -193,6 +194,14 @@ missing in a Project's thread. A thin one can call the same `next` later, if nee
 3. the AC tests of this feature and of every finished one pass, ui-verify's measurements among them
 4. every AC has a passing verdict for this code, made on it or carried over to it; those for a person are listed
 
+To stay fast with many features:
+
+- **Side by side.** `check --part 2/4` runs a share of the test files; the first part also holds 1, 2 and 4. The workflow runs
+  one job for each part, and `godwit check`, the required one, passes when all of them did.
+- **Together.** `architecture.md` can name a command that runs many test files at once (`Many test files`). It is for the
+  finished features. When they do not pass together, each file runs by itself, which names the AC that fails. The feature the
+  pull request builds always runs file by file.
+
 The run does not end when the pull request opens. `next` waits for every check the base branch requires, `check` and any
 the project adds, and goes on:
 
@@ -290,7 +299,7 @@ Filled at [setup](#setup), read by the CLI. It is plain Markdown that the CLI re
 skipped in silence. It holds:
 
 - kind of project (backend or UI), layers and what may depend on what
-- gates (build, lint, tests), test roots, how one test file is run
+- gates (build, lint, tests), test roots, how one test file is run, and if the project can, many at once
 - quality policy: a rule a tool can check is a gate. The evaluator judges the rest, and blocks only when it can cite a
   rule; anything else is a note
 - how to start, exercise and stop the product

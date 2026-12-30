@@ -2,14 +2,15 @@ import { EXIT, bullets, print, warn } from './core.js';
 import { changedFiles, commitOf, forkPoint, rewritten } from './git.js';
 import { lockAt, lockProblems, lockedIds } from './lock.js';
 import { FEATURES, branchOf, paths, requireBase, specAt } from './project.js';
-import { runAcs, runGates, runner } from './run.js';
+import { passTogether, runAcs, runGates, runner } from './run.js';
 import { isFinished, stateAt } from './state.js';
 
 /**
  * What CI holds on every pull request. The working tree is the pull request merged with the base; `head` is the
- * pull request's own last commit, which the verdicts are for.
+ * pull request's own last commit, which the verdicts are for. `part`: which share of the AC tests runs here, for CI jobs
+ * side by side; the first one also holds the rules and runs the gates.
  */
-export function check(project, { head, branch }) {
+export function check(project, { head, branch, part = { number: 1, of: 1 } }) {
   requireBase(project);
   if (!commitOf(project.root, head)) {
     warn(`${head} is not here: fetch the full history (actions/checkout with fetch-depth: 0).`);
@@ -34,10 +35,18 @@ export function check(project, { head, branch }) {
   const approvals = changed.filter((p) => p.startsWith(`${FEATURES}/`) && p.endsWith('/lock.json'));
   if (approvals.length) print('Merging this approves, changes or takes back:', ...bullets(approvals), '');
 
+  // the other parts would only say the same again
+  if (part.number > 1) problems.length = 0;
   const run = runner(project);
-  problems.push(...runGates(project, run).filter((g) => g.code !== 0).map((g) => `gate failed: ${g.command}\n${g.output}`));
-  for (const id of intact.filter((x) => built.includes(x) || isFinished(project, 'HEAD', x))) {
-    const failed = runAcs(project, specAt(project, 'HEAD', id), run, `${id} `).filter((ac) => ac.runs.some((r) => r.code !== 0));
+  if (part.number === 1) problems.push(...runGates(project, run).filter((g) => g.code !== 0).map((g) => `gate failed: ${g.command}\n${g.output}`));
+  const due = intact.filter((id) => built.includes(id) || isFinished(project, 'HEAD', id)).map((id) => ({ id, spec: specAt(project, 'HEAD', id) }));
+  const filesOf = (features) => [...new Set(features.flatMap(({ spec }) => spec.acs.flatMap((ac) => ac.tests)))];
+  const mine = new Set(filesOf(due).filter((_, i) => i % part.of === part.number - 1));
+  // the feature built here runs file by file: its own result is what this pull request is about
+  const others = filesOf(due.filter(({ id }) => !built.includes(id))).filter((t) => mine.has(t));
+  if (passTogether(project, others)) others.forEach((t) => mine.delete(t));
+  for (const { id, spec } of due) {
+    const failed = runAcs(project, spec, run, `${id} `, (t) => mine.has(t)).filter((ac) => ac.runs.some((r) => r.code !== 0));
     fail(id, failed.map((ac) => `${ac.id} fails\n${ac.runs.filter((r) => r.code !== 0).map((r) => r.output).join('\n')}`));
   }
 
@@ -45,11 +54,15 @@ export function check(project, { head, branch }) {
     warn('', 'godwit check failed:', ...bullets(problems));
     return EXIT.AGENT;
   }
+  if (part.of > 1) {
+    print('', `godwit check: part ${part.number} of ${part.of} passed.`);
+    if (part.number > 1) return EXIT.DONE;
+  }
   for (const id of built) {
     const people = specAt(project, head, id).acs.filter((ac) => ac.check === 'person');
     if (people.length) print('', `${id}: merging signs off what only a person can check:`, ...bullets(people.map((ac) => `${ac.id} ${ac.title}`)));
   }
-  print('', `godwit check passed${built.length ? `; built here: ${built.join(', ')}` : ''}.`);
+  if (part.of === 1) print('', `godwit check passed${built.length ? `; built here: ${built.join(', ')}` : ''}.`);
   return EXIT.DONE;
 }
 

@@ -88,12 +88,14 @@ const COMMANDS = {
     },
   },
   check: {
-    usage: 'godwit check [--head <commit>] [--branch <name>]',
+    usage: 'godwit check [--head <commit>] [--branch <name>] [--part <n>/<of>]',
     summary: 'CI: hold every rule again on the pull request merged with the base',
-    options: { head: { type: 'string' }, branch: { type: 'string' } },
+    options: { head: { type: 'string' }, branch: { type: 'string' }, part: { type: 'string' } },
     run({ cwd, values }) {
+      const part = partOf(values.part ?? '1/1');
+      if (!part) throw new GodwitError(`Usage: ${this.usage}, with n from 1 to of`, EXIT.USAGE);
       const project = openProject(cwd);
-      return check(project, { head: values.head ?? 'HEAD', branch: values.branch ?? currentBranch(project.root) });
+      return check(project, { head: values.head ?? 'HEAD', branch: values.branch ?? currentBranch(project.root), part });
     },
   },
   lock: {
@@ -128,6 +130,12 @@ const COMMANDS = {
     },
   },
 };
+
+/** `2/4` as { number, of }, or null when there is no such part. */
+function partOf(text) {
+  const [, number, of] = text.match(/^(\d+)\/(\d+)$/)?.map(Number) ?? [];
+  return number >= 1 && number <= of ? { number, of } : null;
+}
 
 /** The commands whose only argument is a feature's id. */
 const WITH_ID = ['next', 'status', 'verify', 'judge', 'pr', 'wait', 'lock'];

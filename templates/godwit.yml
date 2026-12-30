@@ -13,9 +13,13 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    name: godwit check
+  part:
+    name: godwit part ${{ matrix.part }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4] # the AC tests are shared between these jobs; for more of them, go on counting
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,7 +34,19 @@ jobs:
 
       # an exact version, never a branch
       - name: godwit check
-        run: npx --yes github:ahmetatar/godwit#v0.2.0 check --head "$HEAD" --branch "$BRANCH"
+        run: npx --yes github:ahmetatar/godwit#v0.3.0 check --head "$HEAD" --branch "$BRANCH" --part "$PART"
         env:
           HEAD: ${{ github.event.pull_request.head.sha }}
           BRANCH: ${{ github.head_ref }}
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+
+  # the one required check: every part passed
+  check:
+    name: godwit check
+    needs: part
+    if: ${{ !cancelled() }} # without this a failed part would skip it, and GitHub takes a skipped check for a passed one
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.part.result }}

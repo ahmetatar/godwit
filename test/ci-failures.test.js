@@ -31,6 +31,20 @@ test('a check that fails only in CI goes back to the builder with its log', () =
   assert.equal(p.status(), 'done 0');
 });
 
+test('when the check ran in parts, the builder gets the logs of those that failed', () => {
+  open();
+  p.hub((h) => { Object.assign(h.logs, { 7: 'a part failed', 11: 'log of one', 12: 'log of two', 13: 'log of three', 14: 'log of the linter' }); });
+  p.ci('failure');
+  const job = (id, name, conclusion) => p.hub((h) => { h.checks[p.git('rev-parse', 'HEAD')].push({ id, name, conclusion, html_url: 'https://ci' }); });
+  job(11, 'godwit part 1', 'failure');
+  job(12, 'godwit part 2', 'success');
+  job(13, 'godwit part 3', 'timed_out');
+  job(14, 'linter', 'failure'); // not required, so not the builder's
+  const brief = p.godwit(['brief', 'builder', 'orders']).out;
+  assert.match(brief, /### godwit check\n\n#### godwit part 1\n\nlog of one\n\n#### godwit part 3\n\nlog of three\n/);
+  assert.doesNotMatch(brief, /a part failed|log of two|log of the linter/);
+});
+
 test('the fourth failure in CI blocks; failures of commits on the way to a fix do not count', () => {
   open();
   for (let failure = 1; failure <= 4; failure += 1) {

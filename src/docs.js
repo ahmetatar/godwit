@@ -38,6 +38,7 @@ export const SCHEMAS = {
         'Unit tests': command({ example: 'npm test' }).optional(),
         'Test roots': paths({ example: ['test/acceptance', 'test/helpers'] }),
         'One test file': command({ example: 'node --test {path}' }),
+        'Many test files': command({ example: 'node --test {paths}' }).optional(),
       }),
       Product: prose({ example: 'Start it with `PORT=4000 npm start`, call it with `curl localhost:4000/orders/1001`, stop it with Ctrl-C.' }),
       'Quality policy': prose({ example: '- Every query to the database goes through `src/db/`.' }),
@@ -106,7 +107,9 @@ export function parseArchitecture(source) {
   const oneFile = c['One test file'];
   if (!gates.length) errors.push('Checks: name at least one of Build, Lint and Unit tests');
   if (!/\{(path|name|stem)\}/.test(oneFile)) errors.push('Checks: One test file must hold {path}, {name} or {stem}, where the test file goes');
-  return { errors, base: c.Base, gates, testRoots, oneFile, product: value.Product.md, policy: value['Quality policy'].md };
+  const manyFiles = c['Many test files'] ?? null;
+  if (manyFiles && !manyFiles.includes('{paths}')) errors.push('Checks: Many test files must hold {paths}, where the test files go');
+  return { errors, base: c.Base, gates, testRoots, oneFile, manyFiles, product: value.Product.md, policy: value['Quality policy'].md };
 }
 
 export function parsePlan(source) {

@@ -34,7 +34,7 @@ export function findRoot(cwd) {
   return below.length === 1 ? below[0] : null;
 }
 
-/** The project around `cwd`: { root, base, baseRef, gates, testRoots, oneFile, product, policy }. */
+/** The project around `cwd`: { root, base, baseRef, gates, testRoots, oneFile, manyFiles, product, policy }. */
 export function openProject(cwd) {
   const root = findRoot(cwd);
   if (!root) throw new GodwitError(`No ${ARCHITECTURE} here: this is not a repository set up for godwit.`, EXIT.HUMAN);
@@ -67,10 +67,14 @@ export function draftSpec(project, id) {
   return usable(paths(id).spec, parseSpec(readFileSync(file, 'utf8')));
 }
 
+const quote = (s) => (/^[\w./@+-]+$/.test(s) ? s : `'${s.replaceAll('\'', '\'\\\'\'')}'`);
+
+/** The command that runs several test files at once. */
+export const manyCommand = (project, files) => project.manyFiles.replaceAll('{paths}', () => files.map(quote).join(' '));
+
 /** The command that runs one test file. */
 export function testCommand(project, file) {
   const name = file.slice(file.lastIndexOf('/') + 1);
-  const quote = (s) => (/^[\w./@+-]+$/.test(s) ? s : `'${s.replaceAll('\'', '\'\\\'\'')}'`);
   return project.oneFile
     .replaceAll('{path}', () => quote(file))
     .replaceAll('{name}', () => quote(name))

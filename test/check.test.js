@@ -10,12 +10,12 @@ beforeEach(() => {
 afterEach(() => p.cleanup());
 
 /** Runs godwit check as the workflow does: on the pull request merged with the base. */
-function check(branch = p.git('symbolic-ref', '--short', 'HEAD')) {
+function check(branch = p.git('symbolic-ref', '--short', 'HEAD'), ...more) {
   const head = p.git('rev-parse', 'HEAD');
   p.git('fetch', '-q', 'origin');
   p.git('switch', '-q', '--detach', 'origin/main');
   p.git('merge', '-q', '--no-ff', '--no-edit', head);
-  const r = p.godwit(['check', '--head', head, '--branch', branch]);
+  const r = p.godwit(['check', '--head', head, '--branch', branch, ...more]);
   p.git('switch', '-q', '-');
   p.git('switch', '-q', branch);
   return r;
