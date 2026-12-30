@@ -44,5 +44,10 @@ if (route === 'rules/branches/main') {
 }
 if ((m = route.match(/^commits\/(\w+)\/check-runs/))) answer({ check_runs: hub.checks[m[1]] ?? [] });
 if ((m = route.match(/^commits\/(\w+)\/status/))) answer({ statuses: hub.statuses?.[m[1]] ?? [] });
-if ((m = route.match(/^actions\/jobs\/(\d+)\/logs$/))) answer(hub.logs[m[1]] ?? fail('Not Found (HTTP 404)'));
+if ((m = route.match(/^actions\/jobs\/(\d+)\/logs$/))) {
+  const log = hub.logs[m[1]] ?? fail('Not Found (HTTP 404)');
+  // word for word what gh 2.106.1 says
+  if (log.includes('\u001B') && !process.argv.includes('--allow-escape-sequences')) fail('the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway');
+  answer(log);
+}
 fail(`no such route ${method} ${path} (HTTP 404)`);

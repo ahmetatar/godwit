@@ -10,6 +10,7 @@ export const CHECK = 'godwit check';
 const PART = /^godwit part \d+$/;
 
 const ATTEMPTS = 3;
+const ESCAPES = '--allow-escape-sequences';
 
 /** owner/repo of origin; in the cloud origin is a proxy's address that ends the same way. */
 export function slugOf(root) {
@@ -25,6 +26,11 @@ function api(path, { method = 'GET', body, missing, raw = false } = {}) {
     const r = spawnSync('gh', args, { encoding: 'utf8', input: body && JSON.stringify(body), timeout: 60_000, maxBuffer: 64 * 1024 * 1024 });
     if (r.status === 0) return raw ? r.stdout : JSON.parse(r.stdout);
     const why = (r.error?.message ?? r.stderr).trim();
+    // gh holds back an answer with colours in it, such as a log, and names the flag; an older gh does not know the flag
+    if (why.includes(ESCAPES) && !args.includes(ESCAPES)) {
+      args.push(ESCAPES);
+      continue;
+    }
     const refused = /HTTP 4\d\d/.test(why);
     if (missing !== undefined && /HTTP 40[34]/.test(why)) return missing;
     // a write is not repeated: it may have arrived
@@ -79,12 +85,18 @@ export function checksOn(slug, sha, names) {
   });
 }
 
+/** A job's log as its steps printed it: without times, colours and what the runner does after them. */
+const plain = (log) => log
+  .replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /gm, '')
+  .replace(/\u001B\[[\d;?]*[A-Za-z]/g, '')
+  .replace(/^Post job cleanup\.\r?\n[\s\S]*/m, '');
+
 /** The end of each failed job's log, when it is a GitHub Actions job; else where to read it. */
 export function failureLog(slug, { jobs }) {
   const lines = Math.min(80, Math.max(40, Math.floor(160 / jobs.length)));
   return jobs.map(({ name, job, url }) => {
     const log = job ? api(`repos/${slug}/actions/jobs/${job}/logs`, { missing: '', raw: true }) : '';
-    const text = log ? tail(log.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /gm, ''), lines) : `No log to show: ${url ?? 'the check gives no address'}`;
+    const text = log ? tail(plain(log), lines) : `No log to show: ${url ?? 'the check gives no address'}`;
     return jobs.length > 1 ? `#### ${name}\n\n${text}` : text;
   }).join('\n\n');
 }

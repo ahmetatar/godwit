@@ -45,6 +45,22 @@ test('when the check ran in parts, the builder gets the logs of those that faile
   assert.doesNotMatch(brief, /a part failed|log of two|log of the linter/);
 });
 
+test('a log with colours, and with the runner\'s cleanup after it, still shows what failed', () => {
+  open();
+  const at = '2026-12-30T08:12:44.1234567Z ';
+  // lines of a real job's log
+  const log = [
+    '\u001B[31mfailed\u001B[m UnknownTests.An_unknown_code_is_not_found\u001B[90m \u001B[90m(274ms)\u001B[m', '\u001B[31m  Assert.Equal() Failure: Values differ',
+    '##[error]Process completed with exit code 1.', 'Post job cleanup.', ...Array(90).fill('[command]/usr/bin/git config --local'),
+  ];
+  p.hub((h) => { h.logs[7] = log.map((l) => `${at}${l}\n`).join(''); });
+  p.ci('failure');
+  const brief = p.godwit(['brief', 'builder', 'orders']);
+  assert.equal(brief.code, 0, brief.all);
+  assert.match(brief.out, /### godwit check\n\nfailed UnknownTests\.An_unknown_code_is_not_found \(274ms\)\n  Assert\.Equal\(\) Failure: Values differ\n##\[error\]Process completed with exit code 1\.\n/);
+  assert.doesNotMatch(brief.out, /cleanup|git config/);
+});
+
 test('the fourth failure in CI blocks; failures of commits on the way to a fix do not count', () => {
   open();
   for (let failure = 1; failure <= 4; failure += 1) {
