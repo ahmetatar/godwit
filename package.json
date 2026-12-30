@@ -1,0 +1,12 @@
+{
+  "name": "godwit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The CLI of the godwit plugin: names the next step of a feature and is the only one that says done.",
+  "license": "MIT",
+  "author": "Ahmet Atar",
+  "type": "module",
+  "bin": { "godwit": "cli/godwit.js" },
+  "scripts": { "test": "node --test \"test/*.test.js\"" },
+  "engines": { "node": ">=20" }
+}

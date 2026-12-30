@@ -46,6 +46,8 @@ for the projects that use it.
 | The run ends when the pull request's CI has passed: the agent waits for it and fixes what fails. | human |
 | The thinnest whole loop is built first; other parts wait until a real run needs them. | human |
 | No `bin/` directory: claude.ai does not install a plugin that has one. | design |
+| The plugin's SessionStart hook puts the CLI's folder on the PATH, so every agent types `godwit`. Works in a local session and in its agents; not measured in the cloud. | design |
+| A feature is `blocked` after 5 failed rounds, or when CI has failed more than 3 times. The 5 is a first choice, to be set by the runs of step 2. | design |
 | Setup works in a repository with code and in an empty one, from the first version. | human |
 | Pull request previews are a separate, loosely coupled plugin that adds a workflow to the project's CI. | human |
 | godwit does not know the preview plugin: they meet only on GitHub. `next` waits for every required check. | design |
@@ -299,6 +301,7 @@ skipped in silence. It holds:
 | Part | What does the job now | Add it when |
 |---|---|---|
 | UI verifier, standards reviewer | the evaluator | it misses faults a separate agent finds |
+| Swapping the approved test roots in for a run | `verify` and `check` refuse a branch that changed anything in them | a builder has to change a file inside a test root |
 | Diagnostician | a fresh builder with the failure's output | features end `blocked` that a diagnosis would have solved |
 | Hook on how the evaluator is started | its agent definition; the CLI refuses verdicts without evidence | the main session is seen steering it |
 | Local handoff (`handoff.md`, an exit code of its own) | an AC for a person | a project has local checks too many to do by hand |
@@ -309,7 +312,7 @@ skipped in silence. It holds:
 ## From acproof
 
 - **Kept:** tests written before the code and seen failing, the right and wrong stand-ins, the spec reviewer, locked
-  ACs and tests, the approved test roots swapped in for a run, an independent evaluator, property ACs, overrules as
+  ACs and tests, an independent evaluator, property ACs, overrules as
   examples for the evaluator, the CI check, ui-verify, the backend and web stack contracts.
 - **Dropped:** iOS, the ledgers in `.git/`, the Stop hook as the loop, the extension system (`ui` and `pr` move into the
   core), `bin/`, `gh pr` (the cloud's GitHub proxy blocks GraphQL; `gh api` REST calls work).
