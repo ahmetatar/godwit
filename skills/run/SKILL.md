@@ -1,7 +1,7 @@
 ---
 name: run
-description: 'Build one approved feature to a pull request whose CI has passed, without a human in between. Use when the user asks to build, run or continue a feature by its id. Triggers: "godwit run", "build <id>", "run the feature", "continue <id>", "feature''ı geliştir".'
-argument-hint: <feature id>
+description: 'Build one approved feature to a pull request whose CI has passed, without a human in between. Use when the user asks to build, run or continue a feature by its id. Triggers: "godwit run", "build feature X", "run the feature", "continue feature X", "feature''ı geliştir".'
+argument-hint: feature-id
 ---
 
 # Run a feature
