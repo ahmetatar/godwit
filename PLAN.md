@@ -124,9 +124,9 @@ every feature's tests on it. A conflict needs the human to start the agent again
 ### The next feature
 
 `next` without an id picks the first feature in the plan that is ready: its spec is approved, those it depends on are merged,
-it is not finished, and it has no branch on origin. Pushing the branch claims it, before anything is built: of two sessions
-that pick the same one, the second push is refused and that session asks again. A run that was lost keeps its claim and is
-continued by its id.
+it is not finished, and it has no branch on origin. Creating the branch there claims it, before anything is built. That is a
+REST call, which GitHub refuses when the branch exists; a push of the same commit would pass for both of two sessions. The one
+that is refused asks again. A run that was lost keeps its claim and is continued by its id.
 
 Two things ask it:
 
