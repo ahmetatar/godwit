@@ -377,7 +377,7 @@ a Project's cloud thread.
 | 7 | Do GitHub REST calls work, and as whom? | pull requests need another way | yes, as the user, with admin rights | yes, as the user, with admin rights; GraphQL is blocked | yes, as in the cloud |
 | 8 | After the VM is gone, does the session go on from the pushed branch? | a new session does, as planned | not applicable | | |
 | 9 | After the five-hour usage limit, does the run go on by itself? | the feature runs in a Project's thread, or the human restarts it | not applicable | | |
-| 10 | Can it read a pull request's check results over REST? | the human brings a failed check to the session | yes | | |
+| 10 | Can it read a pull request's check results over REST? | the human brings a failed check to the session | yes | yes, the failed job's log too | |
 
 What the docs say on 8 and 9 (read 2026-12-29, not measured): a cloud session keeps running with the laptop closed, and
 no longest duration is given. Files that were only on a lost VM are gone. A Project's thread goes on by itself when the
@@ -410,3 +410,43 @@ read the repository's settings. Not pursued: the main session is the driver.
 
 For the CLI and the hooks: `CLAUDE_PROJECT_DIR` is not the repository in a thread. Hooks and CLI have to find the repository
 themselves (the probe's report missed the hook log for this reason).
+
+## Step 2: what was measured
+
+Project: [link-shortener](https://github.com/ahmetatar/link-shortener), an HTTP API on .NET 10 and SQLite. All runs on 2026-12-30
+in cloud sessions. The driver ran on the model of the session, the builder on Sonnet 5.6, the evaluator on Opus.
+
+| Proof | Result |
+|---|---|
+| Approved spec to pull request in the cloud | yes, twice from nothing: `shorten-link` (9 ACs) and `link-expiry` (10 ACs), both without a failed round |
+| With the Mac off | open: the Mac was on, though nothing ran on it |
+| CI refuses a weakened test | yes, and a broken redirect of a finished feature; both planted, both kept from merging |
+| The evaluator refuses a planted bug that the tests miss | yes: `link-stats` read only the newest 30 days, and all tests passed |
+| The next round judges only what the fix can touch | not at first: after that fix it judged all 9 ACs, 2 of them for nothing. Since 0.3.2 each needs a reason. With only a document changed it then kept 9 of 10 and judged the one without a test. A fix in code has not been tried with it |
+| The next round costs fewer tokens | yes, 9% fewer before 0.3.2 and 19% after, each with another change to judge |
+| A check that fails only in CI is fixed on the same pull request | yes: `api docs`, a required check that no gate has. The builder had met it on its own in the first run, so its file was taken out again to see it fail |
+
+Tokens, tool calls and seconds as the session gives them for each agent. Whether the tokens are all that were spent or the
+context at the end is not known.
+
+| Run | Builder | Evaluator | From start to CI passed |
+|---|---|---|---|
+| `shorten-link` | 46,504 / 7 / 178 | 45,599 / 7 / 116 | about 7 minutes |
+| `link-stats`, from the planted bug | 32,644 / 6 / 87 | 46,707 / 13 / 149, then 42,546 / 6 / 65 | about 8 minutes |
+| `link-expiry` | 61,954 / 13 / 171 | 58,181 / 10 / 321 | about 12 minutes |
+| `link-expiry`, from the missing document | 39,640 / 7 / 104 | 46,945 / 10 / 299 | about 10 minutes |
+
+Not measured: the tokens of the main session, the evaluator's context at its start, and compactions (none was seen in the
+transcripts).
+
+What went wrong or was not expected:
+
+- claude.ai refused the plugin for angle brackets in the skill's header.
+- `gh api` refuses a log with colours in it, so the first real failure in CI would have ended at the human. Fixed in 0.3.1.
+- A file that another plugin's hook wrote into the repository stopped a run at its first step, and the human had to answer.
+- The cloud image has no .NET. An agent installs it in each new session, inside its own time.
+- An agent started in the foreground is moved to the background after a while, and the driver's turn ends. Its result woke
+  the driver each time.
+- After the document was put back, the code was the one judged before it went, so that older verdict held and no second
+  evaluation ran. That is right, but `next` does not say so, and the driver told the human that an AC was not checked.
+- The evaluator found nothing in the two features built from nothing. What it is worth on real work is still open.
