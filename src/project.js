@@ -4,7 +4,7 @@ import { EXIT, GodwitError, bullets } from './core.js';
 import { ID_PATTERN, parseArchitecture, parsePlan, parseSpec } from './docs.js';
 import { commitOf, readAt, tryGit } from './git.js';
 
-export const ARCHITECTURE = 'ARCHITECTURE.md';
+export const ARCHITECTURE = 'architecture.md';
 export const FEATURES = 'docs/features';
 export const PLAN = `${FEATURES}/PLAN.md`;
 export const WORKFLOW = '.github/workflows/godwit.yml';

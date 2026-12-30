@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { makeProject } from './helpers.js';
+import { ARCHITECTURE, makeProject } from './helpers.js';
 
 let p;
 beforeEach(() => { p = makeProject(); });
@@ -12,6 +12,7 @@ for (const [what, path, text] of [
   ['a new file in the test roots', 'test/helpers/more.sh', 'true\n'],
   ['the spec', 'docs/features/orders/spec.md', 'easier\n'],
   ['the plan', 'docs/features/PLAN.md', 'other\n'],
+  ['the quality policy', 'architecture.md', ARCHITECTURE.replace('lower case', 'upper case')],
 ]) {
   test(`a branch that changes ${what} is told how to restore it, and cannot be verified`, () => {
     p.approve();
@@ -31,7 +32,7 @@ for (const [what, path, text] of [
 
 test('gates changed on the base after the spec was locked need a human', () => {
   p.approve();
-  p.write('ARCHITECTURE.md', p.read('ARCHITECTURE.md').replace('sh lint.sh', 'true'));
+  p.write('architecture.md', p.read('architecture.md').replace('sh lint.sh', 'true'));
   p.git('pull', '-q', '--ff-only', 'origin', 'main');
   p.commit();
   p.git('push', '-q', 'origin', 'main');
@@ -52,6 +53,6 @@ test('a wrong call ends with 64, a repository without setup with 2', () => {
   assert.equal(p.godwit(['next', 'orders', 'more']).code, 64);
   assert.equal(p.godwit(['next', 'orders', '--fast']).code, 64);
   assert.equal(p.status('unknown'), 'unplanned 2');
-  p.git('rm', '-q', 'ARCHITECTURE.md');
+  p.git('rm', '-q', 'architecture.md');
   assert.equal(p.godwit(['next', 'orders']).code, 2);
 });
