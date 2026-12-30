@@ -44,6 +44,7 @@ for the projects that use it.
 | The run ends when the pull request's CI has passed: the agent waits for it and fixes what fails. | human |
 | The thinnest whole loop is built first; other parts wait until a real run needs them. | human |
 | No `bin/` directory: claude.ai does not install a plugin that has one. | design |
+| Setup works in a repository with code and in an empty one, from the first version. | human |
 | Pull request previews are a separate, loosely coupled plugin that adds a workflow to the project's CI. | human |
 | godwit does not know the preview plugin: they meet only on GitHub. `next` waits for every required check. | design |
 
@@ -51,6 +52,24 @@ What follows from approval by merge: every human decision is a merge, so nothing
 A spec is approved when its `lock.json` is on the remote base branch. Changing an approved spec is a new spec pull
 request. Acceptance criteria (ACs) only a person can check are listed at the top of the feature's pull request, and
 merging it signs them off.
+
+## Setup
+
+Once per project, with the human there. It is acproof's setup, in a repository with code and in an empty one: its
+[setup skill](https://github.com/ahmetatar/acproof/blob/main/skills/setup/SKILL.md) and stack contracts are taken over as
+they are. Only what a decision above rules out changes:
+
+| acproof | godwit |
+|---|---|
+| `acproof` on the PATH through `bin/`, or installed from npm | the CLI's own short command, without `bin/` |
+| `.acproof/config.json` and `REFERENCES.md` | `ARCHITECTURE.md` |
+| the ui extension is installed and added | part of the core; setup asks only whether the product has screens |
+| `regression` and `retest`: which AC tests a run leaves to CI | out: a run tests its whole feature, CI every finished one too |
+| the setup is committed on the base branch | one pull request; merging it approves the setup |
+| iOS and Android | out |
+
+One thing is added: where the GitHub plan does not allow a required check, setup tells the human that a failed `check`
+will not stop a merge.
 
 ## The start
 
@@ -262,7 +281,9 @@ The state is in git, so any session, cloud or local, goes on from the last push:
 
 ## ARCHITECTURE.md
 
-Filled at setup with the human, read by the CLI:
+Filled at [setup](#setup), read by the CLI. It is plain Markdown that the CLI reads against a schema with
+[typed-markdown](https://github.com/ahmetatar/typed-markdown), so a misspelt field is an error with its line, never
+skipped in silence. It holds:
 
 - kind of project (backend or UI), layers and what may depend on what
 - gates (build, lint, tests), test roots, how one test file is run
@@ -309,16 +330,18 @@ Each step ends with its proof, and the next one starts after it.
    How long it ran, its rounds, its compactions, the tokens of the main session and of each agent per round, the evaluator's
    context at its start and end (18 and 76 thousand tokens in `book-room`), and where it went wrong are written down
    here: they decide what step 4 adds.
-3. **The start.** The spec skill, the spec reviewer, `preflight`.
-   Proof: specs with a planted fault each (a vague AC, two that contradict, a test that passes on a wrong stand-in, a
-   missing secret) are all stopped before approval. A secret removed after approval stops the run before the first agent.
+3. **The start.** Setup with the backend and web stack contracts, the spec skill, the spec reviewer, `preflight`.
+   Proof: setup runs in a repository with code and in an empty one; in both its pull request is merged and `preflight`
+   passes in the cloud. Specs with a planted fault each (a vague AC, two that contradict, a test that passes on a wrong
+   stand-in, a missing secret) are all stopped before approval. A secret removed after approval stops the run before the
+   first agent.
 4. **Hold without a human.** The rule for a failure that comes back, the other two hooks, and what the runs so far
    showed is missing.
    Proof: a run killed in the middle is finished by a new session in a fresh clone, once in the cloud and once in a local
    terminal. A feature that cannot be built ends `blocked`, with its question in a draft pull request. A session
    that skips steps on purpose never reaches "done".
 5. **UI.** ui-verify in the AC tests, for projects with a Figma or Penpot design: the CLI and CI run it without tokens, and
-   the evaluator measures nothing it already did. The web stack contracts. A status mod if it is still missed.
+   the evaluator measures nothing it already did. A status mod if it is still missed.
    Proof: a sample web feature whose design mismatch is found and fixed by the run.
 
 ## Step 1: what to measure
