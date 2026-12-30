@@ -15,6 +15,7 @@ for the projects that use it.
 - Features are built one after another by default. Only those on separate screens or modules run side by side.
 - The human acts twice: approves the spec, merges the result. In between only a `blocked` feature needs them. Wanting
   something else at the end costs them one sentence, and no merge more.
+- Going on to the next feature costs them nothing: the merge starts it.
 - "Done" is precise before the work starts, and proven for the code that is merged.
 - Works in Claude Code cloud sessions, and the same way on a local machine.
 - No drift and no lost work: after a compaction, a lost VM or a usage limit, the run goes on from the last pushed slice
@@ -36,7 +37,9 @@ for the projects that use it.
 | The name is `godwit`. The npm name `godwit` is taken, so a published package needs another (scoped) name. | human |
 | The CLI decides the next step, the main session carries it out, git is the memory. Dynamic workflows are optional. | human |
 | State is computed from the files and the pull request's checks, never stored. | design |
-| A run never picks up the next feature: it ends done or `blocked`. The human starts each feature. | design |
+| The next feature starts by itself: a session that ends a run takes the next ready one, and a merge starts a session. | human |
+| No merge is automatic, not even with CI passed and nothing left for a person: what the evaluator is worth on real work is still open. | human |
+| No feature is built on one that is not merged: a change below would undo all above it, and approvals and dependencies are read from the base. | human |
 | Sequential is the default: of two features that touch the same screen or module, one depends on the other. | human |
 | Features and dependencies are in one `docs/features/PLAN.md`: what touches the same place shows only side by side. | design |
 | Merging another feature does not undo a verdict; CI proves the merged code with every feature's tests. | design |
@@ -94,9 +97,13 @@ its pull request can be merged when:
 - **`preflight <id>` passed in the cloud environment the run will use:** the gates pass on the base, the product starts,
   the services, secrets and network it needs are there, a push works. An AC the cloud cannot check is one for a person.
 
-Merging approves the spec. The human then starts a cloud session with the feature's id. Days may have passed since the
-merge: a secret can expire, the base can change. So the first step `next` names in a run is `preflight <id>` again, and
-nothing is built until it passes. The human turns the computer off after that; if it fails, they are still there to fix it.
+The spec skill carries most of this work. The human says in a few sentences what they want; the skill writes the spec, the
+tests and the stand-ins, and tries them. It asks only what changes the behaviour, each question with the answer it proposes.
+What is left for the human is to answer, read and merge.
+
+Merging approves the spec and starts the run ([The next feature](#the-next-feature)); until that works, the human starts a
+cloud session with the feature's id. Days may pass between the merge and the run: a secret can expire, the base can change. So
+the first step `next` names in a run is `preflight <id>` again, and nothing is built until it passes.
 
 ## Order
 
@@ -113,6 +120,25 @@ that has them. Features with no path between them may run side by side.
 Side by side is never free of risk: which files an agent will touch is not certain beforehand. Two things keep a broken
 merge out: git stops on a conflict, and a pull request merges only when it is up to date with the base and CI has run
 every feature's tests on it. A conflict needs the human to start the agent again.
+
+### The next feature
+
+`next` without an id picks the first feature in the plan that is ready: its spec is approved, those it depends on are merged,
+it is not finished, and it has no branch on origin. Pushing the branch claims it, before anything is built: of two sessions
+that pick the same one, the second push is refused and that session asks again. A run that was lost keeps its claim and is
+continued by its id.
+
+Two things ask it:
+
+- **A session whose run has ended**, done or `blocked`. So features that do not depend on each other are built one after
+  another with nobody there, and a `blocked` one holds up only those that depend on it.
+- **A merge.** A cloud scheduled task of Claude Code [starts a session when a pull request is
+  merged](https://code.claude.com/docs/en/routines). Merging a spec starts its run, and merging a feature starts the one that
+  waited for it. When nothing is ready, the session ends.
+
+Ten features in a chain then need the human's merges and no start by hand. The trigger is a research preview with an hourly
+limit, needs the Claude GitHub App, and has not been tried with godwit (step 5 does). Without it the first way still works, and
+the human starts a session after a merge.
 
 ## The end
 
@@ -141,7 +167,7 @@ when the pull request shows it, so the wall against an easier spec is the human 
 
 | Layer | Does |
 |---|---|
-| Cloud session | one per feature, started by the human |
+| Cloud session | builds one feature at a time, then takes the next ready one; started by a merge or by the human |
 | Main session | the driver: asks `next`, starts the agent it names, asks again |
 | CLI | computes the state, names the next step, runs gates and tests, checks locks; the only one that says "done" |
 | Agents | spec reviewer; builder; evaluator, which checks what the product does, screens included, and the quality policy |
@@ -201,6 +227,11 @@ Two rules end a loop that gets nowhere, both as `blocked`, with the decision it 
 
 - the feature used up its rounds. A round is a failed result in `evidence/`, so a usage limit or a lost VM costs none
 - a failure came back after a fresh builder, given its output, had tried to fix it
+
+An approved AC test that is wrong ends the same way. The stand-ins stop most of them before the approval. The builder may not
+touch one that got through: it leaves it failing and writes in `decisions.md` which test, and which sentence of the spec it
+contradicts, since its last message is lost with its session. The failure comes back, the feature is `blocked` after about two
+rounds instead of five, and the draft pull request shows the reason. `/godwit:change` with one sentence corrects the test.
 
 Why not a dynamic workflow as the driver: its script sees no files or exit codes, and "done" rests on both. It was also
 missing in a Project's thread. A thin one can call the same `next` later, if needed.
@@ -333,6 +364,8 @@ skipped in silence. It holds:
 | Swapping the approved test roots in for a run | `verify` and `check` refuse a branch that changed anything in them | a builder has to change a file inside a test root |
 | Diagnostician | a fresh builder with the failure's output | features end `blocked` that a diagnosis would have solved |
 | Hook on how the evaluator is started | its agent definition; the CLI refuses verdicts without evidence | the main session is seen steering it |
+| A way for the builder to dispute an AC test, judged by the evaluator | the rule for a failure that comes back, with the reason in `decisions.md` | wrong tests still cost many rounds |
+| Several specs approved by one pull request | one pull request for each spec. Nothing in the code seems to forbid more, but it has not been tried | to be discussed with the human |
 | Local handoff (`handoff.md`, an exit code of its own) | an AC for a person | a project has local checks too many to do by hand |
 | Machinery for side by side | two sessions, the dependency check, GitHub's "up to date" rule | that is not enough for two real features |
 | Dynamic workflow | the main session follows `next` | it strays often, or a task is wide and parallel |
@@ -345,7 +378,7 @@ skipped in silence. It holds:
   examples for the evaluator, the CI check, ui-verify, the backend and web stack contracts.
 - **Dropped:** iOS, the ledgers in `.git/`, the Stop hook as the loop, the extension system (`ui` and `pr` move into the
   core), `bin/`, `gh pr` (the cloud's GitHub proxy blocks GraphQL; `gh api` REST calls work).
-- **Open:** acproof-design (the locked design system) comes in with step 5 or stays out.
+- **Open:** acproof-design (the locked design system) comes in with step 6 or stays out.
 
 ## Steps
 
@@ -364,17 +397,24 @@ Each step ends with its proof, and the next one starts after it.
    How long it ran, its rounds, its compactions, the tokens of the main session and of each agent per round, the evaluator's
    context at its start and end (18 and 76 thousand tokens in `book-room`), and where it went wrong are written down
    here: they decide what step 4 adds.
-3. **The start.** Setup with the backend and web stack contracts, the spec skill, the spec reviewer, `preflight`.
+3. **The start.** The spec skill first, since its work comes back with every feature; then the spec reviewer, `preflight`, and
+   setup with the backend and web stack contracts.
    Proof: setup runs in a repository with code and in an empty one; in both its pull request is merged and `preflight`
    passes in the cloud. Specs with a planted fault each (a vague AC, two that contradict, a test that passes on a wrong
    stand-in, a missing secret) are all stopped before approval. A secret removed after approval stops the run before the
    first agent.
-4. **Hold without a human.** The rule for a failure that comes back, the other two hooks, and what the runs so far
-   showed is missing.
+4. **Hold without a human.** The rule for a failure that comes back, the builder's reason in `decisions.md` when an AC test
+   is wrong, the other two hooks, and what the runs so far showed is missing.
    Proof: a run killed in the middle is finished by a new session in a fresh clone, once in the cloud and once in a local
    terminal. A feature that cannot be built ends `blocked`, with its question in a draft pull request. A session
-   that skips steps on purpose never reaches "done".
-5. **UI.** ui-verify in the AC tests, for projects with a Figma or Penpot design: the CLI and CI run it without tokens, and
+   that skips steps on purpose never reaches "done". A planted wrong AC test ends `blocked` before the fifth round, and the
+   draft pull request says what is wrong with it.
+5. **The next feature by itself.** First a small trial of the merge trigger: does a merge start a session, does that session
+   have the plugin with its hooks, and can it push `feature/<id>`? Then `next` without an id, the claim, and the driver skill
+   asking again when a run has ended.
+   Proof: of three approved features, two independent and one that depends on the first, the two are built in one session with
+   nobody there, and merging the first starts the third. Two sessions started at once do not build the same feature.
+6. **UI.** ui-verify in the AC tests, for projects with a Figma or Penpot design: the CLI and CI run it without tokens, and
    the evaluator measures nothing it already did. A status mod if it is still missed.
    Proof: a sample web feature whose design mismatch is found and fixed by the run.
 
