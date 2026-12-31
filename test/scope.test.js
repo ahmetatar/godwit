@@ -98,12 +98,20 @@ test('a run goes by the approval it was started on until the human starts it ane
 test('a feature that was moved, taken out or given other units is held', () => {
   p.land('settings', 'design-system');
   started('mvp');
-  onMain(() => regraph((g) => {
-    g.nodes.authentication.units.reverse();
-    g.phases[1].features.push('contact');
-    g.phases[0].features = g.phases[0].features.filter((id) => !['contact', 'public-catalog'].includes(id));
-    delete g.nodes['public-catalog'];
-  }));
+  onMain(() => {
+    regraph((g) => {
+      g.nodes.authentication.units.reverse();
+      g.phases[1].features.push('contact');
+      g.phases[0].features = g.phases[0].features.filter((id) => !['contact', 'public-catalog'].includes(id));
+      delete g.nodes['public-catalog'];
+    });
+    p.commit('Graph');
+    const file = 'docs/features/authentication/spec.md';
+    const listed = p.read(file).match(/(?:^- `[^\n]*\n)+/m)[0];
+    p.write(file, p.read(file).replace(listed, `${listed.trim().split('\n').reverse().join('\n')}\n`));
+    const r = p.godwit(['lock', 'authentication']);
+    assert.equal(r.code, 0, r.err);
+  });
   const { code, out } = p.godwit(['next', 'mvp']);
   assert.equal(code, 2);
   assert.match(out, /- public-catalog: it is no longer in the graph\n/);

@@ -7,7 +7,7 @@ import * as tmd from '../vendor/typed-markdown/typed-markdown.mjs';
  *   decisions     docs/features/<id>/decisions.md, what the builder chose where the spec left it open
  */
 
-const { doc, sections, section, heading, repeat, fields, token, oneOf, command, paths, text, prose, steps } = tmd;
+const { doc, sections, section, heading, repeat, fields, list, inline, token, oneOf, command, paths, text, prose, steps } = tmd;
 
 export const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const FEATURE_ID = { pattern: ID_PATTERN, example: 'orders' };
@@ -26,6 +26,43 @@ function acProblems(ac) {
   if ((ac.Check === 'person') !== Boolean(ac.Why)) problems.push('**Why:** (why only a person can check it) goes with Check `person`, and only with it');
   return problems;
 }
+
+/** Every unit in build order, with what it adds. */
+const UNITS = list(inline({ unit: token({ pattern: ID_PATTERN, example: 'lookup' }), what: text({ example: 'a client gets one order by its id' }) }), { min: 1 });
+
+const specWith = (units) => doc({
+  title: text({ example: 'Look up an order' }),
+  sections: sections({
+    Goal: prose({ example: 'The shop front shows an order to its customer.' }),
+    Scope: fields({ In: text({ example: 'GET /orders/:id' }), Out: text({ example: 'listing and searching orders' }) }),
+    Units: units,
+    Contracts: prose({ example: '- `GET /orders/:id` → 200 with the order as JSON, 404 with `{ "error": "order not found" }`.' }),
+    'Edge cases and errors': prose({ example: '- An id that is not a number: 404, same error.' }),
+    Assumptions: prose({ example: '- An unknown id is a 404, not an empty 200.' }).optional(),
+    'Acceptance criteria': repeat(section({
+      heading: heading(3, { id: token(AC_ID), title: text({ example: 'A known order is returned' }) }),
+      fields: fields({
+        Unit: token({ pattern: ID_PATTERN, example: 'lookup' }),
+        Check: oneOf(['test', 'property', 'evaluator', 'person']),
+        Tests: paths({ example: ['test/acceptance/orders/find.test.js'] }).optional(),
+        Inputs: text({ example: '1 to 30 orders, quantities 0 to 1000' }).optional(),
+        Example: text({ example: 'order 1001 gives 200 with its 2 lines; order 9999 gives 404' }),
+        Why: text({ example: 'the receipt printer is not reachable from the cloud' }).optional(),
+      }),
+      body: steps(['Given', 'When', 'Then', 'And']),
+      check: acProblems,
+      example: {
+        id: 'AC-01',
+        title: 'A known order is returned',
+        Unit: 'lookup',
+        Check: 'test',
+        Tests: ['test/acceptance/orders/find.test.js'],
+        Example: 'order 1001 gives 200 with its 2 lines',
+        body: [['Given', 'the API holds order 1001'], ['When', 'a client sends GET /orders/1001'], ['Then', 'the response is 200 with order 1001 as JSON']],
+      },
+    }), { min: 1 }),
+  }),
+});
 
 export const SCHEMAS = {
   architecture: doc({
@@ -46,38 +83,7 @@ export const SCHEMAS = {
       'Quality policy': prose({ example: '- Every query to the database goes through `src/db/`.' }),
     }),
   }),
-  spec: doc({
-    title: text({ example: 'Look up an order' }),
-    sections: sections({
-      Goal: prose({ example: 'The shop front shows an order to its customer.' }),
-      Scope: fields({ In: text({ example: 'GET /orders/:id' }), Out: text({ example: 'listing and searching orders' }) }),
-      Contracts: prose({ example: '- `GET /orders/:id` → 200 with the order as JSON, 404 with `{ "error": "order not found" }`.' }),
-      'Edge cases and errors': prose({ example: '- An id that is not a number: 404, same error.' }),
-      Assumptions: prose({ example: '- An unknown id is a 404, not an empty 200.' }).optional(),
-      'Acceptance criteria': repeat(section({
-        heading: heading(3, { id: token(AC_ID), title: text({ example: 'A known order is returned' }) }),
-        fields: fields({
-          Unit: token({ pattern: ID_PATTERN, example: 'lookup' }),
-          Check: oneOf(['test', 'property', 'evaluator', 'person']),
-          Tests: paths({ example: ['test/acceptance/orders/find.test.js'] }).optional(),
-          Inputs: text({ example: '1 to 30 orders, quantities 0 to 1000' }).optional(),
-          Example: text({ example: 'order 1001 gives 200 with its 2 lines; order 9999 gives 404' }),
-          Why: text({ example: 'the receipt printer is not reachable from the cloud' }).optional(),
-        }),
-        body: steps(['Given', 'When', 'Then', 'And']),
-        check: acProblems,
-        example: {
-          id: 'AC-01',
-          title: 'A known order is returned',
-          Unit: 'lookup',
-          Check: 'test',
-          Tests: ['test/acceptance/orders/find.test.js'],
-          Example: 'order 1001 gives 200 with its 2 lines',
-          body: [['Given', 'the API holds order 1001'], ['When', 'a client sends GET /orders/1001'], ['Then', 'the response is 200 with order 1001 as JSON']],
-        },
-      }), { min: 1 }),
-    }),
-  }),
+  spec: specWith(UNITS),
   decisions: doc({
     title: text({ example: 'Decisions' }),
     body: repeat(section({
@@ -91,11 +97,14 @@ export const SCHEMAS = {
   }),
 };
 
+/** A spec as it is read: those approved before Units was a section do not have it, and godwit lock asks new ones for it. */
+const READ = { ...SCHEMAS, spec: specWith(UNITS.optional()) };
+
 const card = (kind) => tmd.card(SCHEMAS[kind], { name: kind });
 export { card as formatCard };
 
 function read(kind, source) {
-  const { value, errors } = tmd.read(source, SCHEMAS[kind]);
+  const { value, errors } = tmd.read(source, READ[kind]);
   return { value, errors: errors.map((e) => `${e.range.start.line}:${e.range.start.column} ${e.message} (${e.code})`) };
 }
 
@@ -140,5 +149,6 @@ function readSpec(source) {
   }));
   const twice = acs.map((ac) => ac.id).filter((id, i, all) => all.indexOf(id) !== i);
   if (twice.length) errors.push(`more than one AC is called ${[...new Set(twice)].join(', ')}`);
-  return { errors, title: value.title.plain, acs };
+  const units = value.Units?.map((u) => u.unit) ?? null;
+  return { errors, title: value.title.plain, units, acs };
 }

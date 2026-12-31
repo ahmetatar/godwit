@@ -32,7 +32,9 @@ export function writeLock(project, id, change) {
   if (!node) throw new GodwitError(`${id} is not in ${GRAPH} at HEAD: add it and commit first.`);
   const spec = draftSpec(project, id);
   const tests = [...new Set(spec.acs.flatMap((ac) => ac.tests))];
+  const isNew = !change && !lockAt(project, project.baseRef, id);
   const problems = [
+    ...(isNew && !spec.units ? [`${paths(id).spec} has no Units section; godwit card spec shows its form`] : []),
     ...unitProblems(node, spec),
     ...tests.filter((t) => !existsSync(join(project.root, t))).map((t) => `${t} does not exist`),
     ...tests.filter((t) => !inside(project.testRoots)(t)).map((t) => `${t} is outside the test roots (${project.testRoots.join(', ')})`),

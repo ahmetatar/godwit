@@ -113,3 +113,21 @@ test('only a feature of the graph can be locked, with its units and ACs in agree
   assert.match(p.godwit(['lock', 'orders']).err, /AC-01 belongs to some, which is not one of its units/);
   assert.equal(p.read('docs/features/orders/lock.json'), before);
 });
+
+test('a new spec has to list its units; one approved without them can be locked again', () => {
+  p.git('switch', '-q', 'main');
+  const without = (id) => spec(id).replace(/## Units\n\n.*\n\n/, '');
+  p.write('docs/features/orders/spec.md', without('orders'));
+  assert.equal(p.godwit(['lock', 'orders']).code, 0);
+  p.git('checkout', '-q', '--', '.');
+  const graph = JSON.parse(p.read('docs/features/graph.json'));
+  graph.phases[0].features.push('stock');
+  graph.nodes.stock = { ...graph.nodes.orders, spec: 'docs/features/stock/spec.md' };
+  p.write('docs/features/graph.json', JSON.stringify(graph));
+  for (const t of ['find', 'list']) p.write(`test/acceptance/stock/${t}.sh`, 'true\n');
+  p.commit();
+  p.write('docs/features/stock/spec.md', without('stock'));
+  assert.match(p.godwit(['lock', 'stock']).err, /docs\/features\/stock\/spec\.md has no Units section; godwit card spec shows its form/);
+  p.write('docs/features/stock/spec.md', spec('stock'));
+  assert.equal(p.godwit(['lock', 'stock']).code, 0);
+});

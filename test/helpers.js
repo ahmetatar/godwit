@@ -50,6 +50,10 @@ A customer sees it.
 - **In:** product.txt
 - **Out:** the rest
 
+## Units
+
+- \`all\` a customer finds one and lists all
+
 ## Contracts
 
 product.txt has the lines ${id}-find and ${id}-list.

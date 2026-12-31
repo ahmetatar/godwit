@@ -47,6 +47,10 @@ A visitor uses it.
 - **In:** product.txt
 - **Out:** the rest
 
+## Units
+
+${units.map((unit) => `- \`${unit}\` the product has ${unit}`).join('\n')}
+
 ## Contracts
 
 One line for each unit.

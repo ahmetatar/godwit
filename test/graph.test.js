@@ -82,10 +82,22 @@ test('what is not JSON, or not an object, is refused', () => {
   assert.deepEqual(parseGraph('null').errors, ['the graph must be an object']);
 });
 
+test('the spec lists the units of the graph in its order; one from before that section need not', () => {
+  const list = (...units) => parseSpec(spec('orders').replace(/- `all` .*/, units.map((u) => `- \`${u}\` does ${u}`).join('\n')));
+  const listed = (s) => unitProblems({ id: 'orders', units: ['all', 'print'] }, s).filter((e) => e.includes('lists'));
+  assert.deepEqual(list('all', 'print').units, ['all', 'print']);
+  assert.deepEqual(listed(list('all', 'print')), []);
+  assert.deepEqual(listed(list('print', 'all')), ['orders: its spec lists the units print, all, and the graph has all, print']);
+  assert.match(parseSpec(spec('orders').replace(/- `all` .*/, '- all of it')).errors[0], /expected a value in backticks/);
+  const old = parseSpec(spec('orders').replace(/## Units\n\n.*\n\n/, ''));
+  assert.deepEqual([old.errors, old.units, listed(old)], [[], null, []]);
+});
+
 test('each AC names one of the units, and each unit has an AC', () => {
   const parsed = parseSpec(spec('orders').replace('- **Unit:** `all`', '- **Unit:** `speed`'));
   assert.deepEqual(parsed.errors, []);
   assert.deepEqual(unitProblems({ id: 'orders', units: ['all', 'print'] }, parsed), [
+    'orders: its spec lists the units all, and the graph has all, print',
     'orders: AC-01 belongs to speed, which is not one of its units',
     'orders: its unit print has no AC',
   ]);

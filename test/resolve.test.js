@@ -119,7 +119,7 @@ test('a graph that is wrong, or cannot be read, permits nothing', () => {
     return r.err;
   };
   p.git('rm', '-q', 'docs/features/contact/lock.json');
-  p.write('docs/features/invoices/spec.md', p.read('docs/features/invoices/spec.md').replace('`issue`', '`refund`'));
+  p.write('docs/features/invoices/spec.md', p.read('docs/features/invoices/spec.md').replace('**Unit:** `issue`', '**Unit:** `refund`'));
   p.commit('Break the plan');
   assert.deepEqual(p.eligible(), ['settings', 'design-system']); // only origin's base counts
   p.git('push', '-q', 'origin', 'main');

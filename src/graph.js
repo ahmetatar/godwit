@@ -123,9 +123,11 @@ export function parseGraph(source) {
   return { errors, product, phases, nodes };
 }
 
-/** Where a feature's units and the units its ACs name differ. */
+/** Where a feature's units differ from those its spec lists and those its ACs name. */
 export function unitProblems({ id, units }, spec) {
+  const isListed = !spec.units || spec.units.join() === units.join();
   return [
+    ...(isListed ? [] : [`${id}: its spec lists the units ${spec.units.join(', ')}, and the graph has ${units.join(', ')}`]),
     ...spec.acs.filter((ac) => !units.includes(ac.unit)).map((ac) => `${id}: ${ac.id} belongs to ${ac.unit}, which is not one of its units`),
     ...units.filter((unit) => !spec.acs.some((ac) => ac.unit === unit)).map((unit) => `${id}: its unit ${unit} has no AC`),
   ];
