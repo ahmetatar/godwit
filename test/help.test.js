@@ -35,11 +35,14 @@ test('an unknown option is still a wrong call', () => {
   assert.match(stderr, /Usage: godwit status/);
 });
 
-test('the bird is for a terminal with room for it, and its colours can be turned off', () => {
-  for (const [stream, env] of [[{}, {}], [TTY, { TERM: 'dumb' }], [{ ...TTY, columns: 75 }, {}]]) assert.deepEqual(opening(stream, env), [TAGLINE]);
-  assert.match(opening(TTY, {}).join('\n'), /\x1b\[38;5;166m/);
-  assert.match(opening(TTY, { COLORTERM: 'truecolor' }).join('\n'), /\x1b\[38;2;220;112;48m/);
-  const plain = opening({ ...TTY, columns: 76 }, { NO_COLOR: '1' });
-  assert.ok(plain.some((l) => l.endsWith(TAGLINE)) && plain.some((l) => /\d+\.\d+\.\d+$/.test(l)));
-  assert.ok(plain.every((l) => l.length <= 76 && !l.includes('\x1b')));
+test('the bird is for a terminal, the big name for one with room for it, and the colours can be turned off', () => {
+  for (const [stream, env] of [[{}, {}], [TTY, { TERM: 'dumb' }]]) assert.deepEqual(opening(stream, env), [TAGLINE]);
+  assert.match(opening(TTY, {}).join('\n'), /\x1b\[33m/);
+  const [wide, narrow] = [73, 72].map((columns) => opening({ ...TTY, columns }, { NO_COLOR: '1' }));
+  for (const lines of [wide, narrow]) {
+    assert.ok(lines.some((l) => l.includes("( o)-------'")));
+    assert.match(lines.at(-1), /^ {2}godwit builds.* \d+\.\d+\.\d+$/);
+    assert.ok(lines.every((l) => l.length <= 73 && !l.includes('\x1b')));
+  }
+  assert.deepEqual([wide, narrow].map((lines) => lines.join('').includes('█')), [true, false]);
 });
