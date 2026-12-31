@@ -1,8 +1,8 @@
 # godwit: plan
 
-A Claude Code plugin that builds one feature, or a flight of a few that belong together, in the cloud, with the human's computer
-off. The human is there at the start, to settle what "done" means, and at the end, to merge. In between a loop builds and
-checks one feature after another until code, and an agent that did not write it, say each is done.
+A Claude Code plugin that builds one feature at a time in the cloud, with the human's computer off. The human is there at
+the start, to settle what "done" means, and at the end, to merge. In between a loop builds and checks the feature until
+code, and an agent that did not write it, say it is done.
 
 The bar-tailed godwit makes the longest known non-stop flight of any bird.
 
@@ -11,11 +11,10 @@ for the projects that use it.
 
 ## Goals
 
-- One run builds one feature or one [flight](#flights). It may take hours. Building a whole product in one run is not a goal.
-- Features that touch each other are built one after another in one flight, without waiting for a merge. Flights on separate
-  screens or modules run side by side.
-- The human acts twice for each run: approves the specs, merges the result. In between only a `blocked` feature needs them.
-  Wanting something else at the end costs them one sentence, and no merge more.
+- One run builds one feature. It may take hours. Building a whole product in one run is not a goal.
+- Features are built one after another, each merged before the next one starts.
+- The human acts twice: approves the spec, merges the result. In between only a `blocked` feature needs them. Wanting
+  something else at the end costs them one sentence, and no merge more.
 - "Done" is precise before the work starts, and proven for the code that is merged.
 - Works in Claude Code cloud sessions, and the same way on a local machine.
 - No drift and no lost work: after a compaction, a lost VM or a usage limit, the run goes on from the last pushed slice
@@ -31,24 +30,18 @@ for the projects that use it.
 
 | Decision | By |
 |---|---|
-| A run is one feature or one flight and takes hours, not days. The human is there at the start and at the end. | human |
-| A human approves a spec, or all specs of a flight at once, by merging their pull request. A rule keeps the agent from merging; approvals are not signed. | human |
+| A run is one feature and takes hours, not days. The human is there at the start and at the end. | human |
+| A human approves a spec by merging its pull request. A rule keeps the agent from merging; approvals are not signed. | human |
 | New repository, one plugin, no extension system. | human |
 | The name is `godwit`. The npm name `godwit` is taken, so a published package needs another (scoped) name. | human |
 | The CLI decides the next step, the main session carries it out, git is the memory. Dynamic workflows are optional. | human |
 | State is computed from the files and the pull request's checks, never stored. | design |
-| Features that depend on each other are a flight: their specs come in one pull request, and one branch and one pull request build them. | human |
-| The name given to `/godwit:run` says how far it goes: a flight's builds all its features for one merge, a feature's builds only that one, also when it is part of a flight. | human |
-| The spec skill proposes the flights and the human settles them with the merge of the specs. No agent changes them during a run. | human |
-| A flight has 2 or 3 features, so that its pull request can still be read. The 3 is a first choice, to be set by real flights. | design |
-| A run never goes on to the next one: it ends done or `blocked`, and the human starts each run. A start by the merge would only type the command for them. | human |
-| The word is `flight`: features built one after another and landed together. `pod` was dropped, since it makes one think of Kubernetes. | human |
-| A Project of Claude Code is the recommended way to run godwit, one thread for each run. godwit does not depend on it: order, state and "done" stay in the CLI and git. | human |
+| A run never picks up the next feature: it ends done or `blocked`. The human merges, then starts the next one. | human |
 | No merge is automatic, not even with CI passed and nothing left for a person: what the evaluator is worth on real work is still open. | human |
-| Nothing is built on another run's work before it is merged: what should not wait for a merge belongs in one flight. | human |
-| Sequential is the default: of two features that touch the same screen or module, one depends on the other. | human |
-| Flights, features and dependencies are in one `docs/features/PLAN.md`: what touches the same place shows only side by side. | design |
-| Building or merging another feature does not undo a verdict; CI proves the merged code with every feature's tests. | design |
+| Features are built one after another, and none on another's work before that is merged. | human |
+| Of two features that touch the same screen or module, one depends on the other. | human |
+| Features and dependencies are in one `docs/features/PLAN.md`: what touches the same place shows only side by side. | design |
+| Merging another feature does not undo a verdict; CI proves the merged code with every feature's tests. | design |
 | Three agents: spec reviewer, builder, evaluator. | human |
 | The builder runs on Sonnet, the spec reviewer and the evaluator on Opus, each set in its agent definition. | human |
 | The human opens the spec session on Opus. The driver names no model when it starts an agent: that would override the definition. | design |
@@ -58,8 +51,8 @@ for the projects that use it.
 | The thinnest whole loop is built first; other parts wait until a real run needs them. | human |
 | No `bin/` directory: claude.ai does not install a plugin that has one. | design |
 | The plugin's SessionStart hook puts the CLI's folder on the PATH, so every agent types `godwit`. Works in a local session and in its agents; not measured in the cloud. | design |
-| A feature is `blocked` after 5 failed rounds, and a run when CI has failed more than 3 times. The 5 is a first choice, to be set by the runs of step 2. | design |
-| A change of an approved spec is made on the run's branch and approved by the merge of its pull request, which shows it first. A spec pull request of its own for one sentence was too slow. | human |
+| A feature is `blocked` after 5 failed rounds, or when CI has failed more than 3 times. The 5 is a first choice, to be set by the runs of step 2. | design |
+| A change of an approved spec is made on the feature's branch and approved by the merge of its pull request, which shows it first. A spec pull request of its own for one sentence was too slow. | human |
 | `decisions.md` never gets to the base: it is taken out before the pull request is shown, which keeps its text. | human |
 | Setup works in a repository with code and in an empty one, from the first version. | human |
 | Pull request previews are a separate, loosely coupled plugin that adds a workflow to the project's CI. | human |
@@ -68,7 +61,7 @@ for the projects that use it.
 What follows from approval by merge: every human decision is a merge, so nothing depends on a command typed in one session.
 A spec is approved when its `lock.json` is on the remote base branch. A change of it is approved by the same merge as the
 code ([A change at the end](#a-change-at-the-end)). Acceptance criteria (ACs) only a person can check are listed at the top of
-the run's pull request, and merging it signs them off.
+the feature's pull request, and merging it signs them off.
 
 ## Setup
 
@@ -90,121 +83,62 @@ will not stop a merge.
 
 ## The start
 
-Nobody answers questions during the run, so every question is asked here. The human and the spec skill write the specs of a
-flight on one branch, `spec/<flight>`, a commit for each feature; one that is in no flight has `spec/<id>`. Their pull
-request can be merged when:
+Nobody answers questions during the run, so every question is asked here. The human and the spec skill write the spec;
+its pull request can be merged when:
 
 - **Every AC says how it is checked:** by a test, a property, the evaluator or a person, with a worked example. One
   that only a person can check says why.
 - **Every AC test can tell right from wrong:** it fails on an assertion today, passes on a right stand-in and fails on
-  a wrong one. This is settled here, once: the evaluator does not repeat it. A feature that needs an earlier one of its flight
-  is tried on top of that one's right stand-in.
-- **A fresh spec reviewer has read all specs of the flight together** and lists the assumptions nobody stated, ACs that
-  contradict each other or another spec, existing behaviour the feature touches without an AC, and places where two builders
-  could build different things. The human answers each one, or leaves it to the agent in writing.
-- **`preflight <name>` passed in the cloud environment the run will use:** the gates pass on the base, the product starts,
+  a wrong one. This is settled here, once: the evaluator does not repeat it.
+- **A fresh spec reviewer has read it** and lists the assumptions nobody stated, ACs that contradict each other or
+  another spec, existing behaviour the feature touches without an AC, and places where two builders could build
+  different things. The human answers each one, or leaves it to the agent in writing.
+- **`preflight <id>` passed in the cloud environment the run will use:** the gates pass on the base, the product starts,
   the services, secrets and network it needs are there, a push works. An AC the cloud cannot check is one for a person.
 
-The spec skill carries most of this work. The human says in a few sentences what they want; the skill proposes the flights and
-writes the specs, the tests and the stand-ins, and tries them. It asks only what changes the behaviour, each question with
-the answer it proposes. What is left for the human is to answer, read and merge.
+The spec skill carries most of this work. The human says in a few sentences what they want; the skill writes the spec, the
+tests and the stand-ins, and tries them. It asks only what changes the behaviour, each question with the answer it proposes.
+What is left for the human is to answer, read and merge.
 
-Merging approves every spec of the flight at once. The human then starts a cloud session with the name of the flight or the
-feature. Days may have passed since the merge: a secret can expire, the base can change. So the first step `next` names in a
-run is `preflight <name>` again, and nothing is built until it passes. The human turns the computer off after that; if it
-fails, they are still there to fix it.
+Merging approves the spec. The human then starts a cloud session with the feature's id. Days may have passed since the
+merge: a secret can expire, the base can change. So the first step `next` names in a run is `preflight <id>` again, and
+nothing is built until it passes. The human turns the computer off after that; if it fails, they are still there to fix it.
 
-## Flights
+## Order
 
-`docs/features/PLAN.md` lists the flights, the features of each in the order they are built, and what each feature depends on. It
-changes at the start, with the human, never during a run. A feature depends on another when:
+`docs/features/PLAN.md` lists the features and what each depends on. It changes at the start, with the human, never during
+a run. A feature depends on another when:
 
 - it needs the other's behaviour or data, or
 - both change the same screen or module, even if neither needs the other. In room-booking, `calendar-file` and
   `cancel-booking` both add a button to the day view, so one depends on the other.
 
-In doubt, it depends.
+In doubt, it depends. `next` refuses a feature until those it depends on are merged, and its branch starts from the base
+that has them.
 
-### What goes into a flight
-
-The spec skill proposes, with its reasons, and the human settles it:
-
-| Features | Flight |
-|---|---|
-| do not depend on each other | none: each is run by itself, and they may run side by side |
-| depend on each other | the same one |
-| depend on each other, but seeing the first can change what the human wants from the second | none: the second is run after the first is merged. Only the human knows this, so the skill asks |
-| depend on each other and are more than 3 | several, one after another |
-
-`next` refuses a flight with too many features, with one that is built before what it depends on, with a spec that is not
-approved, or that depends on a feature outside it that is not merged. A flight never has the name of a feature.
-
-### A flight or one feature
-
-There are two loops. The inner one builds, verifies and judges one feature until it is done; the outer one goes on to the next
-feature of the flight. The same driver runs both by asking `next`, and every feature gets a fresh builder. The name the human
-gives decides whether there is an outer one:
-
-| | A flight | One feature |
-|---|---|---|
-| Command | `/godwit:run day-view` | `/godwit:run book-room` |
-| Branch | `flight/day-view` | `feature/book-room` |
-| Builds | all its features, in order | only that one |
-| Pull request and merge | one, at the end | one for the feature |
-
-A feature of a flight can be run by itself too, when the human wants to see and merge one after another:
-
-- Until its pull request is merged, `next` refuses the flight and the features that depend on it, and says what to merge.
-- After the merge, the rest is run one by one or as the flight, which leaves out what is merged.
-- Once a flight has started, `next` refuses to run one of its features by itself: the same work would be on two branches.
-
-The first line of a run says which it is: "flight day-view: 3 features", or "only book-room, of flight day-view".
-
-### How a flight is built
-
-- **One branch, `flight/<flight>`, from the base.** The features are built on it one after another. The next one starts as soon as
-  the tests and the evaluator pass the one before, with no pull request and no merge in between.
-- **Each feature has its own** spec, lock, evidence, `decisions.md` and rounds. Its diff starts where the one before ended, and
-  that is all its builder and evaluator are given.
-- **`verify` also runs the AC tests of the features built before it in the flight**, so one that breaks another is found in the
-  run and not in CI. The verdicts of those stay: what holds for a merged feature holds here.
-- **After the last feature**, a fix for CI or a change the human asks for can touch any of them. The evaluator then judges the
-  ACs of the whole flight that the diff can touch.
-- **The slices stay.** The branch is not squashed to a commit for each feature: every slice is pushed so that no work is lost,
-  and evidence names the commits it was made on.
-
-What this costs: a wrong assumption in the first feature is seen only when the whole flight is done, with the others built on it.
-So a feature the human is not sure about is run by itself.
-
-### Side by side
-
-Flights and features that do not depend on each other may run side by side, each in a session of its own. That is never free
-of risk: which files an agent will touch is not certain beforehand, and the CLI cannot tell that two runs will meet. Two
-things keep a broken merge out: git stops on a conflict, and a pull request merges only when it is up to date with the base
-and CI has run every feature's tests on it. A conflict needs the human to start that run again.
+Features are built one after another: the human merges one and starts the next. The base can still move during a run. Two
+things keep a broken merge out then: git stops on a conflict, and a pull request merges only when it is up to date with the
+base and CI has run every feature's tests on it. A conflict needs the human to start the agent again.
 
 ## The end
 
-The run ends with one pull request, whose CI has passed. A flight's has a part for each feature, with a link to the diff of
-that feature alone, and shows:
+The run ends with a pull request whose CI has passed. It shows at the top:
 
 - each AC with its evidence
 - the ACs only a person can check, with the commit, the steps and the expected result
 - the choices the agent made that the spec left open (from `decisions.md`)
-- for a `blocked` flight, a draft with the features that are done and the one decision the next one needs
-
-A flight is merged as a whole. A feature the human does not want as it is gets changed.
+- for a `blocked` feature, a draft with the one decision it needs
 
 ### A change at the end
 
 The human reads the pull request and wants something else. `/godwit:change <id> <what should change>`, as often as they like:
 
-1. The session changes the spec and its AC tests on the run's branch, and takes the choices it overrules out of
+1. The session changes the spec and its AC tests on the feature's branch, and takes the choices it overrules out of
    `decisions.md`. `godwit change` locks them again with the human's words, commits and pushes.
 2. The run goes on: the builder gets the change as its reason, every gate and AC test runs again, and the rounds count from zero.
-   The evaluator judges the ACs whose text or test changed, and those of the whole flight the diff or the changed spec can touch.
+   The evaluator judges the ACs whose text or test changed, and those the diff or the changed spec can touch.
 3. The same pull request shows, before anything else, what was asked for and the whole difference from the spec on the base.
-   Merging it approves both. After the merge, a change is a new pull request from `feature/<id>`, made the same way.
+   Merging it approves both. After the merge, a change is a new pull request, made the same way.
 
 What this gives up: the CLI cannot tell a change the human asked for from one an agent made up. `check` passes a changed spec only
 when the pull request shows it, so the wall against an easier spec is the human who reads that part.
@@ -213,7 +147,7 @@ when the pull request shows it, so the wall against an easier spec is the human 
 
 | Layer | Does |
 |---|---|
-| Cloud session | one per run, started by the human; best as a thread of a [Project](#projects) |
+| Cloud session | one per feature, started by the human |
 | Main session | the driver: asks `next`, starts the agent it names, asks again |
 | CLI | computes the state, names the next step, runs gates and tests, checks locks; the only one that says "done" |
 | Agents | spec reviewer; builder; evaluator, which checks what the product does, screens included, and the quality policy |
@@ -223,9 +157,8 @@ when the pull request shows it, so the wall against an easier spec is the human 
 
 ## The loop
 
-`next <name>`, with a flight's name or a feature's id, reads the state in git and prints the one step to take now: for which
-feature, and which agent to start or which command to run. Order, limits and the rules for a stuck feature are code in the
-CLI, tested like any other code.
+`next <id>` reads the state in git and prints the one step to take now: which agent to start, or which command to
+run. Order, limits and the rules for a stuck feature are code in the CLI, tested like any other code.
 
 The main session can try to break the order, but gets nowhere with it:
 
@@ -238,7 +171,7 @@ The main session can try to break the order, but gets nowhere with it:
 
 The hooks are a brake, not a wall: the wall is CI.
 
-The evaluator's instructions are in its agent definition, and the main session gives it only the id of one feature. Nothing
+The evaluator's instructions are in its agent definition, and the main session gives it only the feature's id. Nothing
 stops the main session from adding words of its own; that is accepted.
 
 ### What the evaluator does
@@ -250,7 +183,7 @@ In four build sessions with acproof the evaluator took 14 to 26% of the tokens. 
   either; it tries what they do not: other inputs, other orders of events, the running product.
 - **It does not judge everything again after a fix.** In `book-room` one AC of 19 failed, and the second round judged all
   19 again for as many tokens as the first. Here, after any change to the code:
-  1. The CLI runs every gate and the AC tests of the run on the new commit. That costs no tokens.
+  1. The CLI runs every gate and AC test on the new commit. That costs no tokens.
   2. The CLI gives the evaluator the ACs that failed and the diff since its last verdicts.
   3. The evaluator judges those ACs, and any other the diff can touch. For the rest it records that the diff cannot touch
      them, and their verdicts carry over to the new commit, with the commit they were made on.
@@ -275,9 +208,6 @@ Two rules end a loop that gets nowhere, both as `blocked`, with the decision it 
 - the feature used up its rounds. A round is a failed result in `evidence/`, so a usage limit or a lost VM costs none
 - a failure came back after a fresh builder, given its output, had tried to fix it
 
-The flight stops there: the features after it are built on it. `/godwit:change` or a new approval of its spec lets the run go on
-from that feature, and those already done stay done.
-
 An approved AC test that is wrong ends the same way. The stand-ins stop most of them before the approval. The builder may not
 touch one that got through: it leaves it failing and writes in `decisions.md` which test, and which sentence of the spec it
 contradicts, since its last message is lost with its session. The failure comes back, the feature is `blocked` after about two
@@ -292,11 +222,8 @@ missing in a Project's thread. A thin one can call the same `next` later, if nee
 
 1. the spec, its tests and the gates are as approved (`lock.json`), or as the pull request shows they were changed
 2. the gates pass: build, lint, unit tests
-3. the AC tests of every feature of this run and of every finished one pass, ui-verify's measurements among them
-4. every AC of the run has a passing verdict: for the code its feature ended with, and after the last feature for this code,
-   made on it or carried over to it; those for a person are listed
-
-The branch says which features that are: `feature/<id>` that one, `flight/<flight>` all of the flight that are not merged yet.
+3. the AC tests of this feature and of every finished one pass, ui-verify's measurements among them
+4. every AC has a passing verdict for this code, made on it or carried over to it; those for a person are listed
 
 To stay fast with many features:
 
@@ -320,8 +247,7 @@ the project adds, and goes on:
 The wait runs in the foreground, in calls shorter than the shell's time limit: a cloud VM pauses when its session is idle,
 and a background process is lost with it.
 
-Not Claude Code's own auto-fix: it needs the Claude GitHub App, knows nothing of the limit, and is not there locally. In a
-Project's thread it is on by default ([Projects](#projects)).
+Not Claude Code's own auto-fix: it needs the Claude GitHub App, knows nothing of the limit, and is not there locally.
 
 ## Previews: a plugin of its own
 
@@ -366,7 +292,7 @@ after the merge. In one with godwit and `preview` required, a deploy that fails 
 
 ```
 architecture.md             the project's policy (locked after the first approved spec)
-docs/features/PLAN.md       flights, their features in order, and dependencies
+docs/features/PLAN.md       features and their dependencies
 docs/features/<id>/
   spec.md                   ACs                                               (locked)
   lock.json                 hashes of the spec, its tests and the gates, and what was asked to change (written by the CLI)
@@ -374,7 +300,7 @@ docs/features/<id>/
   evidence/                 test results and verdicts, failed ones too, per commit (written by the CLI)
 ```
 
-`status <name>` says who can move a flight or a feature on:
+`status <id>` says who can move a feature on:
 
 | Exit | Meaning |
 |---|---|
@@ -391,39 +317,11 @@ docs/features/<id>/
 
 ## Moving a run
 
-The state is in git, so any session, cloud or local, goes on from the last push: check the branch out and run `next <name>`.
+The state is in git, so any session, cloud or local, goes on from the last push: check the branch out and run `next <id>`.
 
 - **Cloud to terminal, with the conversation:** `claude --teleport`. It makes a copy, so the cloud session is stopped first;
   otherwise two sessions write to one branch.
 - **Terminal to cloud:** push, then `claude --cloud "<task>"`. The conversation stays behind; the run does not need it.
-
-## Projects
-
-A [Project](https://code.claude.com/docs/en/claude-projects) of Claude Code is a conversation that starts a thread, a cloud
-session of its own, for each piece of work. A flight fits one thread: one branch, one pull request, nothing to wait for in
-between.
-
-| godwit | In a Project |
-|---|---|
-| a flight | a thread |
-| flights side by side | threads side by side; they share the account's usage limit |
-| starting a flight | one line in the conversation, from a phone too |
-| the pull request at the end | the thread is under "Ready for review" |
-| a usage limit | by default the thread goes on by itself when the limit resets |
-
-This is what the docs say (read 2026-12-30). No run of godwit has been made in a thread yet; the probe measured hooks, push and
-REST calls there. What a Project needs:
-
-- **The plugin is enabled for the claude.ai account.** A thread does not read the hooks, permissions and `env` of the
-  repository's `.claude/settings.json`; the plugin's own hooks ran in the probe.
-- **Project instructions**, which setup gives the human to paste: one thread for each flight or feature, started with
-  `/godwit:run <name>` and nothing else; never split a flight. They are instructions, not a limit that is enforced.
-- **One rule against auto-fix.** A thread watches its pull request and pushes fixes of its own when CI fails, past the loop and
-  its limits. So the driver skill says: whatever news comes from the pull request, only run `godwit next <name>`. A fix that
-  goes past it does not get through: `check` refuses code without a verdict.
-
-A Project uses up the limit sooner than a single session, and it is a public beta. A flight runs the same way in a cloud session
-without one and in a terminal.
 
 ## architecture.md
 
@@ -447,11 +345,10 @@ skipped in silence. It holds:
 | Diagnostician | a fresh builder with the failure's output | features end `blocked` that a diagnosis would have solved |
 | Hook on how the evaluator is started | its agent definition; the CLI refuses verdicts without evidence | the main session is seen steering it |
 | A way for the builder to dispute an AC test, judged by the evaluator | the rule for a failure that comes back, with the reason in `decisions.md` | wrong tests still cost many rounds |
-| Taking a feature out of a flight that is built | `/godwit:change` on it, or the human closes the pull request and groups the features anew | a real flight is held up by one feature |
-| A run started by the merge of its specs | the human starts it. Claude Code's cloud scheduled tasks [can start on a merge](https://code.claude.com/docs/en/routines), as a research preview; not tried with godwit | starting runs by hand is a burden |
 | Local handoff (`handoff.md`, an exit code of its own) | an AC for a person | a project has local checks too many to do by hand |
-| Machinery for side by side | two sessions, the dependency check, GitHub's "up to date" rule | that is not enough for two real runs |
+| Several features in one run, one after another or side by side | one feature for each run, merged before the next one starts | the human takes it up |
 | Dynamic workflow | the main session follows `next` | it strays often, or a task is wide and parallel |
+| Projects | a cloud session | row 9 below shows a run does not go on after a usage limit |
 
 ## From acproof
 
@@ -460,7 +357,7 @@ skipped in silence. It holds:
   examples for the evaluator, the CI check, ui-verify, the backend and web stack contracts.
 - **Dropped:** iOS, the ledgers in `.git/`, the Stop hook as the loop, the extension system (`ui` and `pr` move into the
   core), `bin/`, `gh pr` (the cloud's GitHub proxy blocks GraphQL; `gh api` REST calls work).
-- **Open:** acproof-design (the locked design system) comes in with step 6 or stays out.
+- **Open:** acproof-design (the locked design system) comes in with step 5 or stays out.
 
 ## Steps
 
@@ -478,30 +375,20 @@ Each step ends with its proof, and the next one starts after it.
    check that fails only in CI is fixed on the same pull request without a human.
    How long it ran, its rounds, its compactions, the tokens of the main session and of each agent per round, the evaluator's
    context at its start and end (18 and 76 thousand tokens in `book-room`), and where it went wrong are written down
-   here: they decide what step 5 adds.
-3. **Flights.** The plan's format, the branch, `next`, `status`, `verify`, `check`, the pull request, `/godwit:change` and the driver
-   skill go from one feature to a flight. It comes before the start, so that the spec skill is written for flights at once.
-   Proof: three features that depend on each other go from specs approved in one pull request to one pull request, with nobody
-   there in between, and a feature by itself runs as before. A feature that breaks an earlier one of its flight is stopped in
-   the run, not in CI. A flight whose second feature is `blocked` shows the first as done and goes on after a change. A
-   change of the first feature at the end has only the ACs judged that it can touch.
-   The first feature of another flight is run by itself: until its merge `next` refuses the flight, and after it the flight
-   builds only the rest.
-   The flight of three runs in a Project's thread, with the rule against auto-fix in the driver skill: the thread builds
-   `flight/<flight>` and no other branch, the plugin's agents start there, and auto-fix pushes nothing.
-4. **The start.** The spec skill first, since its work comes back with every feature; then the spec reviewer, `preflight`, and
-   setup with the backend and web stack contracts and the instructions for a Project.
-   Proof: setup runs in a repository with code and in an empty one; in both its pull request is merged and `preflight` passes in
-   the cloud. Specs with a planted fault each (a vague AC, two that contradict, a test that passes on a wrong stand-in, a
-   missing secret) are all stopped before approval. Of a list of features, some of them dependent, the skill proposes flights
-   that keep the rules above. A secret removed after approval stops the run before the first agent.
-5. **Hold without a human.** The rule for a failure that comes back, the builder's reason in `decisions.md` when an AC test
+   here: they decide what step 4 adds.
+3. **The start.** The spec skill first, since its work comes back with every feature; then the spec reviewer, `preflight`, and
+   setup with the backend and web stack contracts.
+   Proof: setup runs in a repository with code and in an empty one; in both its pull request is merged and `preflight`
+   passes in the cloud. Specs with a planted fault each (a vague AC, two that contradict, a test that passes on a wrong
+   stand-in, a missing secret) are all stopped before approval. A secret removed after approval stops the run before the
+   first agent.
+4. **Hold without a human.** The rule for a failure that comes back, the builder's reason in `decisions.md` when an AC test
    is wrong, the other two hooks, and what the runs so far showed is missing.
    Proof: a run killed in the middle is finished by a new session in a fresh clone, once in the cloud and once in a local
    terminal. A feature that cannot be built ends `blocked`, with its question in a draft pull request. A session
    that skips steps on purpose never reaches "done". A planted wrong AC test ends `blocked` before the fifth round, and the
    draft pull request says what is wrong with it.
-6. **UI.** ui-verify in the AC tests, for projects with a Figma or Penpot design: the CLI and CI run it without tokens, and
+5. **UI.** ui-verify in the AC tests, for projects with a Figma or Penpot design: the CLI and CI run it without tokens, and
    the evaluator measures nothing it already did. A status mod if it is still missed.
    Proof: a sample web feature whose design mismatch is found and fixed by the run.
 
