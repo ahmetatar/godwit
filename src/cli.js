@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { opening, stylesFor } from './banner.js';
 import { builderBrief, evaluatorBrief } from './brief.js';
 import { beforeChange, changeBrief, changeSpec } from './change.js';
 import { check } from './check.js';
@@ -258,15 +259,21 @@ function judge(project, id) {
   return save(project, id, verdictsFrom(project, local.spec, local, readFileSync(0, 'utf8')));
 }
 
+/** Every command takes these. */
+const HELP = { help: { type: 'boolean', short: 'h' } };
+
 function help() {
+  const styles = stylesFor(process.stdout);
   const width = Math.max(...Object.keys(COMMANDS).map((n) => n.length));
-  print('godwit builds one approved feature at a time.', '', ...Object.entries(COMMANDS).map(([n, c]) => `  ${n.padEnd(width)}  ${c.summary}`), '',
+  print(...opening(process.stdout, styles), '',
+    ...Object.entries(COMMANDS).map(([n, c]) => `  ${styles.bold(n.padEnd(width))}  ${c.summary}`), '',
+    'godwit <command> --help shows how one is called.',
     'Exit codes: 0 done, 1 the agent can move it on, 2 only a human can, 64 called wrongly.');
 }
 
 /** Runs one command; returns the exit code. */
 export async function main([name, ...args], cwd = process.cwd()) {
-  if (!name || name === 'help' || name === '--help') {
+  if (!name || ['help', '--help', '-h'].includes(name)) {
     help();
     return name ? EXIT.DONE : EXIT.USAGE;
   }
@@ -275,11 +282,15 @@ export async function main([name, ...args], cwd = process.cwd()) {
     if (!command) throw new GodwitError(`There is no command ${name}. godwit help lists them.`, EXIT.USAGE);
     let parsed;
     try {
-      parsed = parseArgs({ args, options: command.options ?? {}, allowPositionals: true });
+      parsed = parseArgs({ args, options: { ...command.options, ...HELP }, allowPositionals: true });
     } catch (e) {
       throw new GodwitError(`${e.message}\nUsage: ${command.usage}`, EXIT.USAGE);
     }
     const { positionals, values } = parsed;
+    if (values.help) {
+      print(`Usage: ${command.usage}`, '', command.summary);
+      return EXIT.DONE;
+    }
     if (!WITH_ID.includes(name)) return command.run({ cwd, positionals, values });
     const id = requireId(positionals, command.usage);
     return command.run({ cwd, project: openProject(cwd), id });
