@@ -23,9 +23,6 @@ export const markerOf = (name, local) => `<!-- godwit:${name}:${local.records.at
 export function nextStep(project, id) {
   const { root, base, baseRef } = project;
   const branch = branchOf(id);
-  const agent = (state, reasons, steps, more) => ({ state, code: EXIT.AGENT, reasons, steps, ...more });
-  const human = (state, reasons, steps, more) => ({ state, code: EXIT.HUMAN, reasons, steps, ...more });
-
   const offline = fetchOrigin(root, base, branch);
   if (offline) return human('offline', [offline], ['The approvals and the pull request are on origin: bring it back, then ask again.']);
 
@@ -50,13 +47,32 @@ export function nextStep(project, id) {
   if (dirty.length) return agent('uncommitted', [`uncommitted: ${some(dirty)}`], [`Commit it (or remove what does not belong), then: git push origin HEAD:refs/heads/${branch}`]);
   const remote = commitOf(root, `origin/${branch}`);
   if (remote && !isAncestor(root, remote, 'HEAD')) return agent('behind', [`origin/${branch} has commits this branch does not`], [`git merge --no-edit origin/${branch}`]);
-  if (!follows(lockAt(project, 'HEAD', id), approved)) {
-    if (!isAncestor(root, baseRef, 'HEAD')) return agent('outdated', [`${baseRef} has another approval of ${id}`], [`git merge --no-edit ${baseRef}`]);
+  return deliveryStep(project, id, 'HEAD', approved);
+}
+
+/** What deliveryStep asks GitHub, for one feature. */
+const live = (project) => {
+  const slug = slugOf(project.root);
+  return { slug, pullOf: (branch) => openPull(slug, branch), required: () => requiredChecks(slug, project.base) };
+};
+
+const agent = (state, reasons, steps, more) => ({ state, code: EXIT.AGENT, reasons, steps, ...more });
+const human = (state, reasons, steps, more) => ({ state, code: EXIT.HUMAN, reasons, steps, ...more });
+
+/**
+ * The one step the work on a feature's branch needs, by the commit `ref`: from the build to the pull request.
+ * @param {() => { slug: string, pullOf: Function, required: Function }} hub asked only once the work here has passed or is blocked
+ */
+export function deliveryStep(project, id, ref, approved, hub = () => live(project)) {
+  const { root, baseRef } = project;
+  const branch = branchOf(id);
+  if (!follows(lockAt(project, ref, id), approved)) {
+    if (!isAncestor(root, baseRef, ref)) return agent('outdated', [`${baseRef} has another approval of ${id}`], [`git merge --no-edit ${baseRef}`]);
     return agent('broken', [`${paths(id).lock} is not the approved one`], [restore(root, baseRef, [paths(id).lock]), commitRestored]);
   }
 
   // the work
-  const local = stateAt(project, 'HEAD', id);
+  const local = stateAt(project, ref, id);
   const build = [
     `Start the godwit:builder agent with the prompt "${id}" and nothing else, and wait until it ends.`,
     `godwit verify ${id}   (${LONG})`,
@@ -68,31 +84,32 @@ export function nextStep(project, id) {
     const isChanged = (p) => change && (p in local.lock.files || p in change.files);
     const back = [
       [change?.commit, guarded.filter(isChanged)],
-      [forkPoint(root, baseRef, 'HEAD'), guarded.filter((p) => !isChanged(p))],
+      [forkPoint(root, baseRef, ref), guarded.filter((p) => !isChanged(p))],
     ].filter(([, files]) => files.length).map(([ref, files]) => restore(root, ref, files));
     return agent('broken', local.reasons, [back.join(' && '), commitRestored], { local });
   }
   if (local.name !== 'passed' && local.name !== 'unjudged' && local.rounds >= MAX_ROUNDS) {
-    return blocked(project, id, local, [`${local.rounds} rounds failed`, ...(local.reasons.length ? local.reasons : ['the last fix was not verified'])]);
+    const { pullOf } = hub();
+    return blocked(id, local, [`${local.rounds} rounds failed`, ...(local.reasons.length ? local.reasons : ['the last fix was not verified'])], pullOf(branch));
   }
   if (local.name === 'unbuilt' || local.name === 'failing') return agent(local.name, local.reasons, build, { local });
   if (local.name === 'unjudged') return agent('unjudged', [], [`Start the godwit:evaluator agent with the prompt "${id}" and nothing else, and wait until it ends.`], { local });
 
   // the pull request
-  const head = git(root, 'rev-parse', 'HEAD');
-  if (remote !== head) return agent('unpushed', [], [`git push origin HEAD:refs/heads/${branch}`], { local });
-  const slug = slugOf(root);
-  const pull = openPull(slug, branch);
+  const head = commitOf(root, ref);
+  if (commitOf(root, `origin/${branch}`) !== head) return agent('unpushed', [], [`git push origin HEAD:refs/heads/${branch}`], { local });
+  const { slug, pullOf, required } = hub();
+  const pull = pullOf(branch);
   const showIt = () => agent('passed', [], [`godwit pr ${id}`], { local, pull });
   if (!pull) return showIt();
-  const checks = checksOn(slug, head, requiredChecks(slug, base));
+  const checks = checksOn(slug, head, required());
   const failed = checks.filter((c) => c.state === 'failed');
   const reasons = failed.map((c) => `CI: ${c.name} failed on ${short(head)} (${c.url ?? 'no address'})`);
   if (failed.length) {
-    const count = failedInCi(project, id, slug, checks.map((c) => c.name));
-    if (count > MAX_CI_FIXES) return blocked(project, id, local, [`CI failed ${count} times`, ...reasons], pull);
+    const count = failedInCi(project, id, ref, slug, checks.map((c) => c.name));
+    if (count > MAX_CI_FIXES) return blocked(id, local, [`CI failed ${count} times`, ...reasons], pull);
   }
-  if (pull.draft || !pull.body.includes(markerOf('passed', local)) || readAt(root, 'HEAD', paths(id).decisions) !== null) return showIt();
+  if (pull.draft || !pull.body.includes(markerOf('passed', local)) || readAt(root, ref, paths(id).decisions) !== null) return showIt();
   if (failed.length) return agent('ci-failed', reasons, build, { local, pull, failed });
   if (pull.mergeable === false) return agent('conflict', [`the branch conflicts with ${baseRef}`], build, { local, pull });
   const running = checks.filter((c) => c.state === 'running').map((c) => c.name);
@@ -115,8 +132,7 @@ function restore(root, ref, files) {
 }
 
 /** Blocked: first the pull request says so, with the decision it needs; then it is the human's. */
-function blocked(project, id, local, reasons, known) {
-  const pull = known ?? openPull(slugOf(project.root), branchOf(id));
+function blocked(id, local, reasons, pull) {
   const more = { local, pull };
   if (!pull?.body.includes(markerOf('blocked', local))) return { state: 'blocked', code: EXIT.AGENT, reasons, steps: [`godwit pr ${id}`], ...more };
   return { state: 'blocked', code: EXIT.HUMAN, reasons, steps: [`The decision it needs is at the top of ${pull.url}`], ...more };
@@ -126,11 +142,11 @@ function blocked(project, id, local, reasons, known) {
  * How many commits that had passed here failed in CI. Commits pushed on the way to a fix fail there too, for want of a
  * verdict; they do not count.
  */
-function failedInCi(project, id, slug, names) {
+function failedInCi(project, id, ref, slug, names) {
   const { root, baseRef } = project;
-  const head = git(root, 'rev-parse', 'HEAD');
-  const approval = lockAt(project, 'HEAD', id).hash;
-  const candidates = commitsTouching(root, forkPoint(root, baseRef, 'HEAD'), 'HEAD', paths(id).evidence, paths(id).decisions);
+  const head = commitOf(root, ref);
+  const approval = lockAt(project, ref, id).hash;
+  const candidates = commitsTouching(root, forkPoint(root, baseRef, ref), ref, paths(id).evidence, paths(id).decisions);
   return [...new Set([...candidates, head])]
     .filter((sha) => {
       const then = stateAt(project, sha, id);

@@ -1,0 +1,154 @@
+import { EXIT, GodwitError, bullets } from './core.js';
+import { ID_PATTERN, parseSpec } from './docs.js';
+import { readAllAt } from './git.js';
+import { GRAPH, paths, readable } from './project.js';
+
+/**
+ * docs/features/graph.json, the approved plan: ordered phases, the features in each and their units in build order. It
+ * holds no progress; src/resolve.js computes that. A mistake in it is an error, never a guess: the plan grants permissions.
+ */
+
+const VERSION = 1;
+const KINDS = ['shared', 'feature'];
+const POLICIES = ['manual', 'auto'];
+
+const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isText = (v) => typeof v === 'string' && v.trim() !== '';
+const isId = (v) => typeof v === 'string' && ID_PATTERN.test(v);
+const isCount = (v) => Number.isSafeInteger(v) && v > 0;
+const twice = (list) => [...new Set(list.filter((v, i) => list.indexOf(v) !== i))];
+
+const TEXT = [isText, 'must be a text'];
+const ID = [isId, 'must be an id: lower case letters, digits and hyphens'];
+const COUNT = [isCount, 'must be a whole number above 0'];
+const oneOf = (values) => [(v) => values.includes(v), `must be ${values.join(' or ')}`];
+const listOf = ([holds, must], what) => [(v) => Array.isArray(v) && v.length > 0 && v.every(holds) && !twice(v).length, `must be a list of ${what}, each once; ${must.replace('must be', 'each is')}`];
+
+/** The fields of each object: its rule, and whether it may be left out. */
+const FIELDS = {
+  graph: {
+    version: { rule: [(v) => v === VERSION, `must be ${VERSION}, the only version this godwit reads`] },
+    product: { rule: TEXT },
+    phases: { rule: [(v) => Array.isArray(v) && v.length > 0, 'must be a list with at least one phase'] },
+    nodes: { rule: [isObject, 'must be an object with a node for each feature'] },
+  },
+  phase: {
+    id: { rule: ID },
+    title: { rule: TEXT },
+    order: { rule: COUNT },
+    budget_minutes: { rule: COUNT },
+    features: { rule: listOf(ID, 'feature ids') },
+  },
+  node: {
+    kind: { rule: oneOf(KINDS) },
+    priority: { rule: COUNT },
+    spec: { rule: TEXT },
+    merge_policy: { rule: oneOf(POLICIES), optional: true },
+    areas: { rule: listOf(TEXT, 'areas') },
+    resources: { rule: listOf(TEXT, 'services'), optional: true },
+    budget_minutes: { rule: COUNT, optional: true },
+    units: { rule: listOf(ID, 'unit ids') },
+  },
+};
+
+function fieldProblems(at, kind, value) {
+  if (!isObject(value)) return [`${at} must be an object`];
+  const known = FIELDS[kind];
+  return [
+    ...Object.keys(value).filter((k) => !Object.hasOwn(known, k)).map((k) => `${at} has an unknown field ${k}`),
+    ...Object.entries(known).flatMap(([k, { rule: [holds, must], optional }]) => {
+      if (!Object.hasOwn(value, k)) return optional ? [] : [`${at} has no ${k}`];
+      return holds(value[k]) ? [] : [`${at}: ${k} ${must}`];
+    }),
+  ];
+}
+
+/** The keys an object in the text has more than once. JSON.parse keeps the last one and says nothing. */
+function repeatedKeys(json) {
+  const open = [];
+  const found = [];
+  for (const [token, string, colon] of json.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]/g)) {
+    if (token === '{' || token === '[') open.push(new Set());
+    else if (token === '}' || token === ']') open.pop();
+    else if (colon) {
+      const key = JSON.parse(string);
+      if (open.at(-1).has(key)) found.push(key);
+      open.at(-1).add(key);
+    }
+  }
+  return found;
+}
+
+/**
+ * Reads graph.json by itself, without the specs it names.
+ * @returns {{ errors: string[], product: string, phases: object[], nodes: object[] }} with errors, the rest is not to be
+ *   used. nodes: in the order their work is taken, each with its id, phase and merge_policy
+ */
+export function parseGraph(source) {
+  let graph;
+  try {
+    graph = JSON.parse(source);
+  } catch (e) {
+    return { errors: [`is not JSON: ${e.message}`] };
+  }
+  const errors = [...repeatedKeys(source).map((k) => `the key ${k} is there twice in one object`), ...fieldProblems('the graph', 'graph', graph)];
+  // the rules below read these fields
+  if (errors.length) return { errors };
+  const { product, phases } = graph;
+  phases.forEach((phase, i) => errors.push(...fieldProblems(isId(phase?.id) ? `phase ${phase.id}` : `phase number ${i + 1}`, 'phase', phase)));
+  for (const [id, node] of Object.entries(graph.nodes)) {
+    if (!isId(id)) errors.push(`node ${id}: its key ${ID[1]}`);
+    errors.push(...fieldProblems(`node ${id}`, 'node', node));
+  }
+  if (errors.length) return { errors };
+
+  const members = phases.flatMap((phase) => phase.features);
+  const phaseIds = phases.map((phase) => phase.id);
+  errors.push(
+    ...twice(phaseIds).map((id) => `more than one phase is called ${id}`),
+    ...phaseIds.filter((id) => Object.hasOwn(graph.nodes, id)).map((id) => `${id} is both a phase and a feature: a run could mean either`),
+    ...phases.slice(1).flatMap((phase, i) => (phase.order > phases[i].order ? [] : [`phase ${phase.id}: order must be above ${phases[i].order}, that of the phase before it`])),
+    ...twice(members).map((id) => `${id} is in more than one phase`),
+    ...[...new Set(members)].filter((id) => !Object.hasOwn(graph.nodes, id)).map((id) => `${id} is in a phase and has no node`),
+    ...Object.keys(graph.nodes).filter((id) => !members.includes(id)).map((id) => `node ${id} is in no phase`),
+  );
+  const nodes = phases.flatMap((phase) => phase.features.filter((id) => Object.hasOwn(graph.nodes, id)).map((id) => {
+    const node = graph.nodes[id];
+    if (node.spec !== paths(id).spec) errors.push(`node ${id}: spec must be ${paths(id).spec}`);
+    if (node.budget_minutes > phase.budget_minutes) errors.push(`node ${id}: budget_minutes must not be above the ${phase.budget_minutes} of its phase`);
+    return { id, phase: phase.id, resources: [], ...node, merge_policy: node.merge_policy ?? 'manual' };
+  }));
+  const rank = (node) => [phaseIds.indexOf(node.phase), KINDS.indexOf(node.kind), node.priority];
+  // the sort is stable, so the place in the phase's list breaks a tie
+  nodes.sort((a, b) => rank(a).map((r, i) => r - rank(b)[i]).find((d) => d !== 0) ?? 0);
+  return { errors, product, phases, nodes };
+}
+
+/** Where a feature's units and the units its ACs name differ. */
+export function unitProblems({ id, units }, spec) {
+  return [
+    ...spec.acs.filter((ac) => !ac.unit).map((ac) => `${id}: ${ac.id} names no unit`),
+    ...spec.acs.filter((ac) => ac.unit && !units.includes(ac.unit)).map((ac) => `${id}: ${ac.id} belongs to ${ac.unit}, which is not one of its units`),
+    ...units.filter((unit) => !spec.acs.some((ac) => ac.unit === unit)).map((unit) => `${id}: its unit ${unit} has no AC`),
+  ];
+}
+
+/** The graph as a commit has it, once every spec and lock it needs is there. Throws, for the human, when any part is wrong. */
+export function graphAt(project, ref) {
+  const refuse = (errors) => {
+    if (errors.length) throw new GodwitError(`${GRAPH} in ${ref} cannot be used:\n${bullets(errors).join('\n')}`, EXIT.HUMAN);
+  };
+  const { errors, ...graph } = parseGraph(readable(project, ref, GRAPH));
+  refuse(errors);
+  const ids = graph.nodes.map((node) => node.id);
+  const specs = readAllAt(project.root, ref, ids.map((id) => paths(id).spec));
+  const locks = readAllAt(project.root, ref, ids.map((id) => paths(id).lock));
+  const parsed = specs.map((text) => (text === null ? null : parseSpec(text)));
+  refuse(graph.nodes.flatMap((node, i) => {
+    const missing = [[specs[i], 'spec'], [locks[i], 'lock']].filter(([text]) => text === null).map(([, file]) => `${node.id}: ${paths(node.id)[file]} is missing`);
+    const spec = parsed[i];
+    if (!spec) return missing;
+    return [...missing, ...(spec.errors.length ? spec.errors.map((e) => `${node.id}: ${paths(node.id).spec}:${e}`) : unitProblems(node, spec))];
+  }));
+  return graph;
+}

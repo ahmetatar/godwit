@@ -129,6 +129,9 @@ export function makeProject({ approved = false } = {}) {
   return project(made[kind]);
 }
 
+/** A copy of a project as it stands, with an origin and a GitHub of its own. */
+export const copyOf = (from) => project(from);
+
 /** A project with an origin (a bare repository) and a GitHub that is a JSON file behind a fake gh. */
 function project(from) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'godwit-test-')));

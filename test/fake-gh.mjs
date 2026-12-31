@@ -37,6 +37,11 @@ if ((m = route.match(/^pulls\/(\d+)$/))) {
   answer(shown(pull));
 }
 if ((m = route.match(/^pulls\?state=open&head=acme:(.*)$/))) answer(hub.pulls.filter((p) => p.state === 'open' && p.branch === decodeURIComponent(m[1])).map(shown));
+if ((m = route.match(/^pulls\?state=open&per_page=(\d+)&page=(\d+)$/))) {
+  const [size, page] = [Number(m[1]), Number(m[2])];
+  const label = (p) => ({ ref: p.branch, label: `${p.owner ?? 'acme'}:${p.branch}` });
+  answer(hub.pulls.filter((p) => p.state === 'open').slice(size * (page - 1), size * page).map((p) => ({ ...p, html_url: `https://hub/pull/${p.number}`, head: label(p) })));
+}
 if (route === 'branches/main') answer({ protection: { required_status_checks: { contexts: hub.required } } });
 if (route === 'rules/branches/main') {
   if (hub.rules === null) fail('Upgrade to GitHub Pro (HTTP 403)');

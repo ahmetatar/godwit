@@ -1,7 +1,8 @@
+import { sha256 } from './core.js';
 import { carries, commitOf, readAllAt } from './git.js';
-import { evidenceAt, failures } from './evidence.js';
+import { evidenceAt, failures, lastVerdictsAt } from './evidence.js';
 import { changeAt, gatesChanged, guardedChanges, lockAt, lockProblems } from './lock.js';
-import { isNote, specAt } from './project.js';
+import { isNote, paths, specAt } from './project.js';
 
 /** A feature that failed this often is the human's: a round is a failed result in evidence/. */
 export const MAX_ROUNDS = 5;
@@ -63,12 +64,15 @@ export const judgedAcs = (spec) => spec.acs.filter((ac) => ac.check !== 'person'
 const sameIds = (record, ids) => record.acs.length === ids.length && ids.every((id) => record.acs.some((ac) => ac.id === id));
 
 /**
- * Whether a feature was built and passed, for whatever code came after it: another feature's merge does not undo a verdict,
- * since CI runs every finished feature's tests.
+ * Which of the features were built and passed, for whatever code came after them: another feature's merge does not undo a
+ * verdict, since CI runs every finished feature's tests. On the base this means that they were merged.
+ * @returns {Set<string>}
  */
-export function isFinished(project, ref, id) {
-  const lock = lockAt(project, ref, id);
-  if (!lock) return false;
-  const last = evidenceAt(project, ref, id).findLast((r) => r.kind === 'verdicts' && r.lock === lock.hash);
-  return Boolean(last) && failures(last).length === 0;
+export function finishedAt(project, ref, ids) {
+  const texts = readAllAt(project.root, ref, ids.map((id) => paths(id).lock));
+  const locks = new Map(ids.map((id, i) => [id, texts[i]]).filter(([, text]) => text !== null).map(([id, text]) => [id, sha256(text)]));
+  const last = lastVerdictsAt(project, ref, locks);
+  return new Set(ids.filter((id) => last.has(id) && !failures(last.get(id)).length));
 }
+
+export const isFinished = (project, ref, id) => finishedAt(project, ref, [id]).has(id);

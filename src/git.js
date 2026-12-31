@@ -133,6 +133,19 @@ export function fetchOrigin(root, base, branch) {
   return r.status === 0 ? null : `git fetch failed: ${r.stderr.trim()}`;
 }
 
+/** Brings origin's base and every branch below `prefix` up to date here, and drops those origin no longer has. */
+export function fetchBranches(root, base, prefix) {
+  const full = git(root, 'rev-parse', '--is-shallow-repository') === 'true' ? ['--unshallow'] : [];
+  const r = run(root, ['fetch', '-q', '--prune', ...full, 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`, `+refs/heads/${prefix}*:refs/remotes/origin/${prefix}*`]);
+  return r.status === 0 ? null : `git fetch failed: ${r.stderr.trim()}`;
+}
+
+/** The names of origin's branches below `prefix`, as they were last fetched. */
+export const branchesOf = (root, prefix) => lines(git(root, 'for-each-ref', '--format=%(refname:lstrip=3)', `refs/remotes/origin/${prefix}`));
+
+/** The last commit up to `ref` that touched a file. */
+export const lastTouching = (root, ref, path) => git(root, 'log', '-1', '--format=%H', ref, '--', path);
+
 /** Pushes HEAD to the branch on origin. Returns why it could not, or null. */
 export function push(root, branch) {
   const r = run(root, ['push', '-q', 'origin', `HEAD:refs/heads/${branch}`]);

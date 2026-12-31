@@ -10,6 +10,8 @@ export const CHECK = 'godwit check';
 const PART = /^godwit part \d+$/;
 
 const ATTEMPTS = 3;
+/** The most GitHub lists in one answer. */
+const PAGE = 100;
 const ESCAPES = '--allow-escape-sequences';
 
 /** owner/repo of origin; in the cloud origin is a proxy's address that ends the same way. */
@@ -46,8 +48,22 @@ const pull = (pr) => ({
 /** The branch's open pull request, or null. */
 export function openPull(slug, branch) {
   const [first] = api(`repos/${slug}/pulls?state=open&head=${slug.split('/')[0]}:${encodeURIComponent(branch)}`);
-  return first ? pull(api(`repos/${slug}/pulls/${first.number}`)) : null;
+  return first ? pullAt(slug, first.number) : null;
 }
+
+/** Every open pull request as { number, url, draft }, by its branch in this repository; a fork's are left out. */
+export function openPulls(slug) {
+  const owner = slug.split('/')[0].toLowerCase();
+  const found = new Map();
+  for (let page = 1; ; page += 1) {
+    const list = api(`repos/${slug}/pulls?state=open&per_page=${PAGE}&page=${page}`);
+    for (const pr of list) if (pr.head.label.toLowerCase() === `${owner}:${pr.head.ref}`.toLowerCase()) found.set(pr.head.ref, { number: pr.number, url: pr.html_url, draft: pr.draft });
+    if (list.length < PAGE) return found;
+  }
+}
+
+/** One pull request, with whether it can be merged. */
+export const pullAt = (slug, number) => pull(api(`repos/${slug}/pulls/${number}`));
 
 export const createPull = (slug, { title, body, branch, base, draft }) => pull(api(`repos/${slug}/pulls`, { method: 'POST', body: { title, body, head: branch, base, draft } }));
 export const updatePull = (slug, number, change) => pull(api(`repos/${slug}/pulls/${number}`, { method: 'PATCH', body: change }));

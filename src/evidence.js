@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { short } from './core.js';
 import { filesAt, git, push, readAllAt } from './git.js';
-import { branchOf, paths } from './project.js';
+import { FEATURES, branchOf, paths } from './project.js';
 
 /**
  * evidence/NNN-<kind>-<commit>.json, one file per result, failed ones too; never changed afterwards.
@@ -13,7 +13,18 @@ import { branchOf, paths } from './project.js';
 
 /** The feature's results in a commit, oldest first; a file that is not one of them is left out. */
 export function evidenceAt(project, ref, id) {
-  const files = filesAt(project.root, ref, paths(id).evidence).sort();
+  return recordsIn(project, ref, filesAt(project.root, ref, paths(id).evidence).sort());
+}
+
+/** The features' last verdicts for the lock they have in a commit, as a map from id; one without any is left out. */
+export function lastVerdictsAt(project, ref, locks) {
+  const files = filesAt(project.root, ref, FEATURES).filter((p) => /^[^/]+\/evidence\/\d+-verdicts-[^/]+$/.test(p.slice(FEATURES.length + 1))).sort();
+  const idOf = (path) => path.slice(FEATURES.length + 1).split('/')[0];
+  const wanted = files.filter((p) => locks.has(idOf(p)));
+  return new Map(recordsIn(project, ref, wanted).map((r) => [idOf(r.path), r]).filter(([id, r]) => r.kind === 'verdicts' && r.lock === locks.get(id)));
+}
+
+function recordsIn(project, ref, files) {
   const texts = readAllAt(project.root, ref, files);
   return files.flatMap((path, i) => {
     try {

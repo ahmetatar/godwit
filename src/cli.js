@@ -7,12 +7,14 @@ import { EXIT, GodwitError, bullets, print, short, sleep, warn } from './core.js
 import { SCHEMAS, formatCard } from './docs.js';
 import { failures, record } from './evidence.js';
 import { currentBranch, git } from './git.js';
+import { VIEWS, printGraph, viewOf } from './graph-view.js';
 import { preTool, sessionStart } from './hook.js';
 import { verdictsFrom } from './judge.js';
 import { writeLock } from './lock.js';
 import { nextStep, requireBranch } from './next.js';
 import { openProject, paths, planAt, requireBase, requireId, specAt } from './project.js';
 import { showPull } from './pull.js';
+import { resolveGraph } from './resolve.js';
 import { runAcs, runGates, runner } from './run.js';
 import { stateAt } from './state.js';
 
@@ -33,6 +35,20 @@ const COMMANDS = {
       const { state, code, reasons } = nextStep(project, id);
       print(`${id}: ${state}`, ...bullets(reasons));
       return code;
+    },
+  },
+  graph: {
+    usage: 'godwit graph [--summary | --phase <id> | --feature <id> | --eligible | --blocked] [--json]',
+    summary: 'The approved graph with where every feature stands, which can start and why the others wait',
+    options: { json: { type: 'boolean' }, ...VIEWS },
+    run({ cwd, positionals, values: { json, ...views } }) {
+      const [view, ...more] = Object.entries(views);
+      if (positionals.length || more.length) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
+      const project = openProject(cwd);
+      const shown = viewOf(project, resolveGraph(project), view);
+      if (json) print(JSON.stringify(shown, null, 2));
+      else printGraph(shown);
+      return EXIT.DONE;
     },
   },
   verify: {

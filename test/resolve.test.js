@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, test } from 'node:test';
+import { makeGraphProject } from './graph-project.js';
+
+let p;
+beforeEach(() => { p = makeGraphProject(); });
+afterEach(() => p.cleanup());
+
+const node = (id) => p.graph('--feature', id).nodes[0];
+
+test('only shared work of the first phase can start, and the others say what they wait for', () => {
+  const { nodes, revision, base } = p.graph();
+  assert.deepEqual(nodes.filter((n) => n.can_start).map((n) => n.id), ['settings', 'design-system']);
+  const reasons = Object.fromEntries(nodes.map((n) => [n.id, n.reasons]));
+  assert.deepEqual(reasons.settings, []);
+  assert.deepEqual(reasons.contact, ['shared work comes first, and this is not merged: settings, design-system']);
+  assert.deepEqual(reasons.invoices, ['phase mvp comes first, and these are not merged: settings, design-system, authentication, public-catalog, contact']);
+  assert.equal(base, p.git('rev-parse', 'origin/main'));
+  assert.equal(revision, p.git('rev-parse', 'origin/main~1')); // the plan, not the locks after it
+  assert.ok(nodes.every((n) => n.can_merge === false));
+});
+
+test('each merge opens what waited for it: shared work, then the phase', () => {
+  p.land('settings');
+  assert.deepEqual(p.eligible(), ['design-system']);
+  p.land('design-system');
+  assert.deepEqual(p.eligible(), ['authentication', 'public-catalog', 'contact']);
+  p.land('authentication', 'public-catalog');
+  assert.deepEqual(p.eligible(), ['contact']);
+  assert.deepEqual(node('invoices').reasons, ['phase mvp comes first, and these are not merged: contact']);
+  p.land('contact');
+  assert.deepEqual(p.eligible(), ['invoices']);
+  p.land('invoices');
+  assert.deepEqual(p.graph().phases.map((phase) => [phase.id, phase.merged, phase.accepted]), [['mvp', 5, true], ['billing', 1, true]]);
+});
+
+test('an implementation counts only for the approval it was made for', () => {
+  p.land('settings', 'design-system');
+  p.git('switch', '-q', 'main');
+  p.godwit(['lock', 'settings']); // a new approval of the same spec
+  p.commit('Approve again');
+  p.git('push', '-q', 'origin', 'main');
+  assert.deepEqual(p.eligible(), ['settings']);
+});
+
+test('an implementation whose last verdict failed does not count', () => {
+  p.land('settings', 'design-system');
+  const dir = 'docs/features/settings/evidence';
+  const record = JSON.parse(p.read(`${dir}/002-verdicts-x.json`));
+  record.acs[1].verdict = 'fail';
+  p.write(`${dir}/003-verdicts-y.json`, JSON.stringify(record));
+  p.commit('Judge again');
+  p.git('push', '-q', 'origin', 'main');
+  assert.deepEqual(p.eligible(), ['settings']);
+});
+
+test('views are cut from the whole graph, and print as text too', () => {
+  assert.deepEqual(p.graph('--phase', 'billing').nodes, p.graph().nodes.filter((n) => n.phase === 'billing'));
+  assert.match(p.godwit(['graph']).out, /MVP \(mvp\): 0 of 5 merged, 240 minutes approved\nsettings +eligible; next: start\n/);
+  assert.match(p.godwit(['graph', '--summary']).out, /All: 4 waiting, 2 eligible\n/);
+  assert.match(p.godwit(['graph', '--blocked']).out, /None\.\n$/);
+  assert.equal(p.godwit(['graph', '--feature', 'nothing']).code, 2);
+  assert.equal(p.godwit(['graph', '--eligible', '--blocked']).code, 64);
+  assert.equal(p.godwit(['graph', 'mvp']).code, 64);
+});
+
+test('nothing is asked of GitHub for a merged feature, and pull requests are listed together', () => {
+  p.land('settings', 'design-system', 'authentication');
+  p.build('contact');
+  p.build('public-catalog');
+  p.hub((h) => {
+    h.calls = [];
+    // more than one page of them, and a fork's with the name of a branch here
+    h.pulls = Array.from({ length: 100 }, (_, i) => ({ number: i + 1, branch: `other-${i}`, state: 'open' }));
+    h.pulls.push({ number: 101, branch: 'feature/contact', state: 'open', owner: 'stranger' }, { number: 102, branch: 'feature/public-catalog', state: 'open' });
+  });
+  const prs = Object.fromEntries(p.graph().nodes.map((n) => [n.id, n.pr]));
+  assert.equal(prs.contact, null);
+  assert.equal(prs['public-catalog'], 'https://hub/pull/102');
+  assert.deepEqual(p.hub().calls, [1, 2].map((page) => `GET repos/acme/shop/pulls?state=open&per_page=100&page=${page}`));
+});
+
+test('a graph that is wrong, or cannot be read, permits nothing', () => {
+  const refusal = () => {
+    const r = p.godwit(['graph', '--eligible']);
+    assert.equal(r.code, 2);
+    assert.equal(r.out, '');
+    return r.err;
+  };
+  p.git('rm', '-q', 'docs/features/contact/lock.json');
+  p.write('docs/features/invoices/spec.md', p.read('docs/features/invoices/spec.md').replace('`issue`', '`refund`'));
+  p.commit('Break the plan');
+  assert.deepEqual(p.eligible(), ['settings', 'design-system']); // only origin's base counts
+  p.git('push', '-q', 'origin', 'main');
+  assert.match(refusal(), /contact: docs\/features\/contact\/lock.json is missing\n- invoices: AC-01 belongs to refund, which is not one of its units\n- invoices: its unit issue has no AC/);
+  p.git('reset', '-q', '--hard', 'HEAD~1');
+  p.git('push', '-q', '-f', 'origin', 'main');
+  p.hub((h) => { h.down = 'Bad credentials (HTTP 401)'; });
+  assert.match(refusal(), /GitHub did not answer/);
+  p.git('remote', 'set-url', 'origin', `${p.home}/gone/shop.git`);
+  assert.match(refusal(), /origin does not answer/);
+});

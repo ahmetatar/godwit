@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseSpec } from '../src/docs.js';
+import { parseGraph, unitProblems } from '../src/graph.js';
+import { example } from './graph-project.js';
+import { spec } from './helpers.js';
+
+const errorsOf = (change) => {
+  const graph = example();
+  change(graph);
+  return parseGraph(JSON.stringify(graph)).errors;
+};
+
+test('the example is valid, and gives the work in its order: phase, shared first, priority', () => {
+  const { errors, nodes } = parseGraph(JSON.stringify(example()));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(nodes.map((n) => `${n.phase} ${n.id}`), ['mvp settings', 'mvp design-system', 'mvp authentication', 'mvp public-catalog', 'mvp contact', 'billing invoices']);
+});
+
+test('priority decides before the place in the phase, and the place breaks a tie', () => {
+  const graph = example();
+  graph.phases[0].features = ['contact', 'public-catalog', 'authentication', 'design-system', 'settings'];
+  graph.nodes['public-catalog'].priority = 3;
+  assert.deepEqual(parseGraph(JSON.stringify(graph)).nodes.map((n) => n.id), ['settings', 'design-system', 'authentication', 'contact', 'public-catalog', 'invoices']);
+});
+
+test('a node without a merge policy is manual', () => {
+  const { nodes } = parseGraph(JSON.stringify(example()));
+  assert.deepEqual(nodes.filter((n) => n.merge_policy === 'auto').map((n) => n.id), ['public-catalog']);
+  assert.equal(nodes.find((n) => n.id === 'contact').merge_policy, 'manual');
+});
+
+const refused = [
+  ['another version', (g) => { g.version = 2; }, /version must be 1/],
+  ['a missing field', (g) => { delete g.nodes.contact.areas; }, /^node contact has no areas$/],
+  ['an unknown field of the graph', (g) => { g.progress = {}; }, /^the graph has an unknown field progress$/],
+  ['an unknown field of a phase', (g) => { g.phases[1].status = 'open'; }, /^phase billing has an unknown field status$/],
+  ['an unknown field of a node', (g) => { g.nodes.contact.depends = ['settings']; }, /^node contact has an unknown field depends$/],
+  ['an unknown kind', (g) => { g.nodes.contact.kind = 'core'; }, /kind must be shared or feature/],
+  ['an unknown merge policy', (g) => { g.nodes.contact.merge_policy = 'automatic'; }, /merge_policy must be manual or auto/],
+  ['an id that is not one', (g) => { g.phases[0].id = 'The MVP'; }, /phase number 1: id must be an id/],
+  ['an empty phase', (g) => { g.phases[1].features = []; }, /phase billing: features must be a list/],
+  ['a feature twice in one phase', (g) => { g.phases[1].features.push('invoices'); }, /phase billing: features must be a list of feature ids, each once/],
+  ['a feature in two phases', (g) => { g.phases[1].features.push('contact'); }, /^contact is in more than one phase$/],
+  ['a member without a node', (g) => { delete g.nodes.contact; }, /^contact is in a phase and has no node$/],
+  ['a node in no phase', (g) => { g.phases[0].features.pop(); }, /^node contact is in no phase$/],
+  ['two phases with one id', (g) => { g.phases[1].id = 'mvp'; }, /^more than one phase is called mvp$/],
+  ['an id that is a phase and a feature', (g) => { g.phases[1].id = 'contact'; }, /^contact is both a phase and a feature/],
+  ['two phases with one order', (g) => { g.phases[1].order = 1; }, /^phase billing: order must be above 1/],
+  ['phases out of order', (g) => { g.phases.reverse(); }, /^phase mvp: order must be above 2/],
+  ['a budget of nothing', (g) => { g.phases[0].budget_minutes = 0; }, /budget_minutes must be a whole number above 0/],
+  ['a node budget above that of its phase', (g) => { g.nodes.invoices.budget_minutes = 91; }, /^node invoices: budget_minutes must not be above the 90 of its phase$/],
+  ['the spec of another feature', (g) => { g.nodes.contact.spec = 'docs/features/settings/spec.md'; }, /^node contact: spec must be docs\/features\/contact\/spec.md$/],
+  ['a unit twice', (g) => { g.nodes.settings.units = ['language', 'language']; }, /node settings: units must be a list of unit ids, each once/],
+];
+for (const [what, change, message] of refused) {
+  test(`refused: ${what}`, () => {
+    const errors = errorsOf(change);
+    assert.equal(errors.length, 1, errors.join('\n'));
+    assert.match(errors[0], message);
+  });
+}
+
+test('a node budget may be the whole of its phase', () => {
+  assert.deepEqual(errorsOf((g) => { g.nodes.invoices.budget_minutes = 90; }), []);
+});
+
+test('a key that is there twice is refused, though JSON.parse takes the last one', () => {
+  const twice = JSON.stringify(example()).replace('"nodes":{', '"nodes":{"contact":{},');
+  assert.deepEqual(parseGraph(twice).errors, ['the key contact is there twice in one object']);
+  // the same key in two objects, and a text that looks like one, are fine
+  assert.deepEqual(errorsOf((g) => { g.product = '{"a": 1, "a": 2}'; }), []);
+});
+
+test('what is not JSON, or not an object, is refused', () => {
+  assert.match(parseGraph('{').errors[0], /^is not JSON/);
+  assert.deepEqual(parseGraph('[]').errors, ['the graph must be an object']);
+  assert.deepEqual(parseGraph('null').errors, ['the graph must be an object']);
+});
+
+test('each AC names one of the units, and each unit has an AC', () => {
+  const unit = (text, ac, name) => text.replace(new RegExp(`(### \`${ac}\`.*\n\n)`), `$1- **Unit:** \`${name}\`\n`);
+  const text = unit(unit(unit(spec('orders'), 'AC-01', 'find'), 'AC-02', 'find'), 'AC-03', 'speed');
+  const parsed = parseSpec(text);
+  assert.deepEqual(parsed.errors, []);
+  assert.deepEqual(unitProblems({ id: 'orders', units: ['find', 'print'] }, parsed), [
+    'orders: AC-04 names no unit',
+    'orders: AC-03 belongs to speed, which is not one of its units',
+    'orders: its unit print has no AC',
+  ]);
+});

@@ -67,6 +67,7 @@ export const SCHEMAS = {
       'Acceptance criteria': repeat(section({
         heading: heading(3, { id: token(AC_ID), title: text({ example: 'A known order is returned' }) }),
         fields: fields({
+          Unit: token({ pattern: ID_PATTERN, example: 'lookup' }).optional(),
           Check: oneOf(['test', 'property', 'evaluator', 'person']),
           Tests: paths({ example: ['test/acceptance/orders/find.test.js'] }).optional(),
           Inputs: text({ example: '1 to 30 orders, quantities 0 to 1000' }).optional(),
@@ -139,6 +140,7 @@ export function parseSpec(source) {
   const acs = value['Acceptance criteria'].map((ac) => ({
     id: ac.id,
     title: ac.title.plain,
+    unit: ac.Unit ?? null,
     check: ac.Check,
     tests: ac.Tests ?? [],
     inputs: ac.Inputs?.md,

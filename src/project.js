@@ -7,6 +7,7 @@ import { commitOf, readAt, tryGit } from './git.js';
 export const ARCHITECTURE = 'architecture.md';
 export const FEATURES = 'docs/features';
 export const PLAN = `${FEATURES}/PLAN.md`;
+export const GRAPH = `${FEATURES}/graph.json`;
 export const WORKFLOW = '.github/workflows/godwit.yml';
 
 /** Where a feature's files are. */
