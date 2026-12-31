@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { opening, stylesFor } from '../src/banner.js';
+import { TAGLINE, opening } from '../src/banner.js';
 
 const CLI = fileURLToPath(new URL('../cli/godwit.js', import.meta.url));
 const godwit = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: tmpdir(), encoding: 'utf8' });
@@ -35,10 +35,10 @@ test('an unknown option is still a wrong call', () => {
   assert.match(stderr, /Usage: godwit status/);
 });
 
-test('the bird is for a terminal only, and its colours can be turned off', () => {
-  assert.deepEqual(opening({}, stylesFor({}, {})), ['godwit builds one approved feature at a time.']);
-  const plain = opening(TTY, stylesFor(TTY, { NO_COLOR: '1' })).join('\n');
-  assert.match(plain, /\( o\)-+' +godwit \d+\.\d+\.\d+\n/);
-  assert.doesNotMatch(plain, /\x1b/);
-  assert.match(opening(TTY, stylesFor(TTY, {})).join('\n'), /\x1b\[33m/);
+test('the bird is for a terminal with room for it, and its colours can be turned off', () => {
+  for (const [stream, env] of [[{}, {}], [TTY, { TERM: 'dumb' }], [{ ...TTY, columns: 75 }, {}]]) assert.deepEqual(opening(stream, env), [TAGLINE]);
+  assert.match(opening(TTY, {}).join('\n'), /\x1b\[38;5;166m/);
+  const plain = opening({ ...TTY, columns: 76 }, { NO_COLOR: '1' });
+  assert.ok(plain.some((l) => l.endsWith(TAGLINE)) && plain.some((l) => /\d+\.\d+\.\d+$/.test(l)));
+  assert.ok(plain.every((l) => l.length <= 76 && !l.includes('\x1b')));
 });

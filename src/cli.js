@@ -265,7 +265,7 @@ const HELP = { help: { type: 'boolean', short: 'h' } };
 function help() {
   const styles = stylesFor(process.stdout);
   const width = Math.max(...Object.keys(COMMANDS).map((n) => n.length));
-  print(...opening(process.stdout, styles), '',
+  print(...opening(process.stdout), '',
     ...Object.entries(COMMANDS).map(([n, c]) => `  ${styles.bold(n.padEnd(width))}  ${c.summary}`), '',
     'godwit <command> --help shows how one is called.',
     'Exit codes: 0 done, 1 the agent can move it on, 2 only a human can, 64 called wrongly.');
