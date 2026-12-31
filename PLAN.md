@@ -143,7 +143,8 @@ request.
   phases in place across all three trials where needed. During the build, use the real implementations.
 - **A fresh spec reviewer reads the specs together.** It checks that the contracts between features agree and lists
   unstated assumptions, contradictory ACs, existing behaviour touched without an AC and places where two builders
-  could build different things. Trace each requested behaviour and important edge case to an AC or an explicit
+  could build different things. It also writes its own rough version of the product from the specs alone, and reports
+  the faults that pass every test. Trace each requested behaviour and important edge case to an AC or an explicit
   exclusion. A missing requirement can escape both tests and evaluation. Surface gaps for the human to settle
   before approval, including cases the human explicitly delegates.
 - **Preflight passed in the cloud environment the run will use.** The gates pass on the base, the product
