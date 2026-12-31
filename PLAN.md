@@ -954,7 +954,7 @@ themselves (the probe's report missed the hook log for this reason).
 
 ## Step 2: what was measured
 
-Project: [link-shortener](https://github.com/ahmetatar/link-shortener), an HTTP API on .NET 10 and SQLite. All runs on 2026-12-30
+Project: link-shortener (deleted on 2026-12-31), an HTTP API on .NET 10 and SQLite. All runs on 2026-12-30
 in cloud sessions. The driver ran on the model of the session, the builder on Sonnet 5.6, the evaluator on Opus.
 
 | Proof | Result |
