@@ -68,7 +68,7 @@ test('a test that reads what a gate built is tried again on a new build', () => 
   p.onMain(() => {
     p.write('.gitignore', 'built\n');
     p.write('lint.sh', 'cp product.txt built\n');
-    p.write('test/acceptance/settings/language.sh', 'grep -q contact-contact-form built && grep -q public-catalog-detail built && { echo no room; exit 1; }; true\n');
+    p.write('test/acceptance/settings/language.sh', 'test -e built || exit 1\ngrep -q contact-contact-form built && grep -q public-catalog-detail built && { echo no room; exit 1; }; true\n');
   });
   assert.deepEqual(tried(), { result: 'failed', problems: ['settings AC-01 fails: no room'], notes: [] });
 });
