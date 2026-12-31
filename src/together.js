@@ -37,8 +37,10 @@ function tryIn(at, heads, finished) {
     print(`Merging ${id} at ${short(sha)}`);
     if (merge(at, sha)) included.push(id);
     else {
-      problems.push(`${id} conflicts with ${included.join(', ') || 'the base'}: ${conflicted(at.root).join(', ')}`);
+      const files = conflicted(at.root).join(', ');
       tryGit(at.root, 'merge', '--abort');
+      const against = included.filter((other) => tryGit(at.root, 'merge-tree', '--write-tree', heads[other], sha) === null);
+      problems.push(`${id} conflicts with ${(against.length ? against : included).join(', ') || 'the base'}: ${files}`);
     }
   }
   const unready = prepare(at);
@@ -46,13 +48,32 @@ function tryIn(at, heads, finished) {
 
   const failed = failuresOf(at, included, finished);
   const notes = [];
+  const together = [];
   for (const owner of new Set(failed.map((f) => f.owner))) {
     const mine = failed.filter((f) => f.owner === owner);
     // what fails here without the others too says something of this computer, not of them
-    const alone = aloneIn(at, owner && included.includes(owner) ? heads[owner] : null, mine.map((f) => f.command));
-    for (const f of mine) (alone.has(f.command) ? notes : problems).push(alone.has(f.command) ? `${f.what} fails here without the others too, so it says nothing` : `${f.what} fails: ${lastLine(f.output)}`);
+    const alone = failingWith(at, included.includes(owner) ? [heads[owner]] : [], mine.map((f) => f.command));
+    for (const f of mine) {
+      if (alone.has(f.command)) notes.push(`${f.what} fails here without the others too, so it says nothing`);
+      else together.push(f);
+    }
   }
+  const breaks = included.length > 2 ? whatBreaks(at, included, heads, together) : new Map();
+  problems.push(...together.map((f) => `${f.what} fails${breaks.get(f) ?? ''}: ${lastLine(f.output)}`));
   return conclude(problems, notes);
+}
+
+/** For each failure of more than two pull requests, which one brings it when they are added one after another. */
+function whatBreaks(at, included, heads, failures) {
+  const found = new Map();
+  for (let n = 1; n <= included.length && found.size < failures.length; n += 1) {
+    const now = included.slice(0, n);
+    // the tests of a feature that is not in yet would fail for want of it
+    const open = failures.filter((f) => !found.has(f) && (!included.includes(f.owner) || now.includes(f.owner)));
+    const failing = open.length ? failingWith(at, now.map((id) => heads[id]), open.map((f) => f.command)) : new Set();
+    for (const f of open) if (failing.has(f.command)) found.set(f, ` once ${now.at(-1)} is added to ${now.slice(0, -1).join(', ')}`);
+  }
+  return found;
 }
 
 const conclude = (problems, notes) => ({ result: problems.length ? 'failed' : notes.length ? 'skipped' : 'passed', problems, notes });
@@ -77,11 +98,12 @@ function failuresOf(at, included, finished) {
   return [...gates, ...tests].filter((r) => r.code !== 0);
 }
 
-/** Which of the commands fail on the base with one pull request, or with none. */
-function aloneIn(at, sha, commands) {
+/** Which of the commands fail on the base with these commits, from a clean start: the gates run first, as they may build. */
+function failingWith(at, shas, commands) {
   git(at.root, 'checkout', '-q', '--force', '--detach', at.baseRef);
-  git(at.root, 'clean', '-fdq');
-  if ((sha && !merge(at, sha)) || prepare(at)) return new Set(commands);
+  git(at.root, 'clean', '-fdxq');
+  if (!shas.every((sha) => merge(at, sha)) || prepare(at)) return new Set(commands);
   const run = runner(at);
-  return new Set(commands.filter((c) => run('alone', c).code !== 0));
+  runGates(at, run);
+  return new Set(commands.filter((c) => run('again', c).code !== 0));
 }

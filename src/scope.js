@@ -128,7 +128,7 @@ function stepAmong(project, run, pinned, log) {
   const ready = reviews.map((r) => r.id);
   if (!held.length && !clashes.length) return { state: 'done', code: EXIT.DONE, reasons, steps, ready };
   return human('needs-you', reasons, [
-    ...clashes.map((t) => `${Object.keys(t.heads).join(', ')} do not fit together. Merge one; the other then has to be put right on the new base`),
+    ...clashes.map((t) => `${Object.keys(t.heads).join(', ')} do not fit together. Merge those that do; what is left is put right on the new base after that`),
     ...steps,
     `Then go on: /godwit:run ${run.selector}`,
   ], { ready });

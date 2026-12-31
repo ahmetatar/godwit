@@ -78,7 +78,7 @@ test('pull requests that are ready are tried together once, and a clash is the h
   assert.equal(p.together.code, 1);
   assert.match(p.together.out, /public-catalog, contact: failed\n- contact conflicts with public-catalog: product\.txt\n/);
   assert.equal(code, 2);
-  assert.match(out, /^mvp: needs-you\n[\s\S]*- tried together: public-catalog, contact: failed\n- contact conflicts with public-catalog: product\.txt\n[\s\S]*1\. public-catalog, contact do not fit together\. Merge one/);
+  assert.match(out, /^mvp: needs-you\n[\s\S]*- tried together: public-catalog, contact: failed\n- contact conflicts with public-catalog: product\.txt\n[\s\S]*1\. public-catalog, contact do not fit together\. Merge those that do/);
   assert.match(body(0), /No\. A human merges it\.\n\n- it fails together with contact\n\n/);
   assert.match(body(1), /- its merge policy is manual\n- it fails together with public-catalog\n/);
   assert.equal(p.git('worktree', 'list'), before.replace(/\w+ \[main\]/, `${p.git('rev-parse', '--short', 'HEAD')} [feature/contact]`));
