@@ -33,7 +33,7 @@ for the projects that use it.
 | `/godwit:run` takes a feature id, a phase id or `--graph`. Only the last can continue into another phase. | human |
 | After shared work lands, the regular features of a phase can merge in any order. No feature builds on unmerged work. | human |
 | A feature keeps one id. Each delivery uses one branch and one pull request to the project base. Units get separate implementation commits. | human |
-| A fix restores approved behaviour. A change revises it. Human-reported UI fixes and all spec changes require a human merge. | human |
+| A fix restores approved behaviour. A change revises it. Fixes for human-reported faults and all spec changes require a human merge. | human |
 | Merge policy defaults to manual. A separate deterministic process may merge explicitly authorized implementations after an observation period. Agents never merge. | human |
 | Start with one driver and one feature at a time. A later dynamic workflow can consume the same CLI decisions. | human |
 | Keep three agents. The builder runs on Sonnet, the spec reviewer and evaluator on Opus. The human opens the planning session on Opus. | human |
@@ -414,7 +414,7 @@ receives a pull request identity and expected commits, then independently verifi
   only the authorized feature's work. Any requested change to an approval requires a person.
 - Every unit is complete, every AC passes, the independent evaluator agrees, and no AC requires a person. There
   are no open decisions, conflicts, unresolved review requests or outstanding combined failures affecting it.
-- There is no pending human report and this delivery has no [human-reported UI fix](#browser-feedback).
+- There is no pending human report and this delivery has no [fix for a human-reported fault](#fixing-approved-behaviour).
   Recheck that condition immediately before merging, even if CI passed before the report arrived.
 - All required checks, including any required preview, passed for the exact head and base being merged. Repository
   protections and review requirements are satisfied without bypass.
@@ -477,8 +477,10 @@ with its own evidence and retry count.
    before and pass after on the pull request. If only a person can reproduce the issue, record manual steps
    and require that person's check instead of inventing automated evidence.
 
-The normal [merge policy](#merge-policy) applies to a verified repair that preserves the approved behaviour.
-Human-reported UI fixes always require review.
+A human merges every pull request that carries a fix for a fault a human reported, even on an `auto` node. The
+checks had passed that fault. Persist this requirement for the delivery across pushes and restarts. Show
+`need_human: true` when review is due and keep `can_merge: false`. Never change the node's long-term policy.
+Faults that CI or the evaluator finds during a run leave the [merge policy](#merge-policy) as it is.
 
 ### Changing a feature
 
@@ -526,8 +528,6 @@ login without a unit command. A new visual preference outside the approved desig
 3. Update the pull request with the expected and observed behaviour, unit, steps, browser, viewport, before and
    after images tied to their commits, regression result and evaluator verdict. Link the refreshed preview for
    the new head when available. Keep screenshots in review artifacts and use test data.
-4. Persist the human review requirement for this delivery across pushes and restarts. Show `need_human: true`
-   when review is due and keep `can_merge: false` even on an `auto` node. Never change the node's long-term policy.
 
 ## Layers
 
@@ -763,7 +763,7 @@ mutable queue, current unit, PR state or CI result into the approved graph. No l
 in `.git/`, a conversation or a particular VM.
 
 For follow-ups, record the kind of request, feature id, starting base and prior pull request with the delivery.
-Keep a human UI report and its review requirement on the remote record the merger checks. A builder cannot clear
+Keep a human report and its review requirement on the remote record the merger checks. A builder cannot clear
 that requirement. A new delivery starts its own retry count. A push or restart within it preserves that count.
 
 `godwit graph --json` exposes the [runtime graph](#the-runtime-graph). `status` and `next` use the same selector
@@ -901,8 +901,9 @@ the automatic decisions. Enabling them requires the separate proof in step 7.
    unresolved decision, stale head or base, failed check, disabled project or attempted self-authorization each
    prevents automatic merge. Show that an agent cannot invoke a privileged merge or change its own authority.
    Repeat the maintenance proof after an automatic merge. Race a human report with a merge and account for the
-   report on either the open pull request or a new follow-up. A human UI report overrides automatic eligibility,
-   including after a restart. Leave projects in observation mode until their owners opt in.
+   report on either the open pull request or a new follow-up. A fix for a human report, in the UI or not, waits
+   for a human merge on an `auto` feature, including after a restart. Leave projects in observation mode until
+   their owners opt in.
 8. **UI and browser feedback.** Add ui-verify to the AC tests for projects with a Figma or Penpot design. The CLI
    and CI run it without tokens. The evaluator reuses those measurements.
    Proof: find and fix a design mismatch. Report an off-screen login button by feature id and by pull request
