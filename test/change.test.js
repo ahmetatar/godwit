@@ -160,7 +160,7 @@ test('after a change the spec, its tests and helpers are locked again, as they w
     p.write(path, text);
     p.commit();
     assert.equal(p.status(), 'broken 1', path);
-    const command = p.godwit(['next', 'orders']).out.match(/1\. git (.*)/)[1];
+    const command = p.next('orders').out.match(/1\. git (.*)/)[1];
     p.git(...command.replaceAll('"', '').split(' '));
     p.git('commit', '-q', '-m', 'Restore');
     assert.equal(p.read(path), before);

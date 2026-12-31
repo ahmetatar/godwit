@@ -83,7 +83,7 @@ test('while the base fails its own check nothing can start', () => {
 
 test('views are cut from the whole graph, and print as text too', () => {
   assert.deepEqual(p.graph('--phase', 'billing').nodes, p.graph().nodes.filter((n) => n.phase === 'billing'));
-  assert.match(p.godwit(['graph']).out, /MVP \(mvp\): 0 of 5 merged, 240 minutes approved\nsettings +eligible; next: start\n/);
+  assert.match(p.godwit(['graph']).out, /MVP \(mvp\): 0 of 5 merged, 240 of 240 minutes left\nsettings +eligible; next: start\n/);
   assert.match(p.godwit(['graph', '--summary']).out, /All: 4 waiting, 2 eligible\n/);
   assert.match(p.godwit(['graph', '--blocked']).out, /None\.\n$/);
   assert.equal(p.godwit(['graph', '--feature', 'nothing']).code, 2);

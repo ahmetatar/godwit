@@ -1,0 +1,190 @@
+import { EXIT, GodwitError, bullets, short } from './core.js';
+import { commitOf, currentBranch, dirtyPaths, fetchBranches, isAncestor } from './git.js';
+import { loadGraph } from './graph.js';
+import { lockAt } from './lock.js';
+import { nextStep } from './next.js';
+import { orderOf } from './order.js';
+import { branchOf, specAt } from './project.js';
+import { resolve } from './resolve.js';
+import { LONGEST_STEP, addEvent, inPhase, lastRun, minutesOf, newRun, readLog } from './runs.js';
+
+/**
+ * A run: one feature, one phase or the whole graph, as it was approved when the human started it. It takes one feature at a
+ * time. What is approved later never adds to it; what is taken back or changed holds the work it touches.
+ */
+
+export const GRAPH_SCOPE = '--graph';
+
+/** The features a selector names in a graph, in the order their work is taken; null when it names nothing. */
+function selected(graph, selector) {
+  if (selector === GRAPH_SCOPE) return graph.nodes.map((n) => n.id);
+  if (graph.phases.some((p) => p.id === selector)) return graph.nodes.filter((n) => n.phase === selector).map((n) => n.id);
+  return graph.nodes.some((n) => n.id === selector) ? [selector] : null;
+}
+
+const isFeature = (graph, selector) => graph.nodes.some((n) => n.id === selector);
+const human = (state, reasons, steps, more) => ({ state, code: EXIT.HUMAN, reasons, steps, ...more });
+const again = (selector) => `/godwit:run ${selector} --new`;
+
+/** The graph a run goes by: the one at the commit it was started on. */
+function pinnedGraph(project, run) {
+  if (!commitOf(project.root, run.revision)) throw new GodwitError(`The run was started on ${short(run.revision)}, and origin does not have that commit any more. Start it again: ${again(run.selector)}`, EXIT.HUMAN);
+  const { errors, graph } = loadGraph(project, run.revision);
+  if (errors.length) throw new GodwitError(`The plan the run was started on cannot be used:\n${bullets(errors).join('\n')}`, EXIT.HUMAN);
+  return graph;
+}
+
+/** What differs, for a feature still to be merged, between the approval the run was started on and the one that holds now. */
+function changesOf(project, run, pinned, live, id) {
+  const [was, is] = [pinned, live].map((graph) => graph.nodes.find((n) => n.id === id));
+  if (!is) return ['it is no longer in the graph'];
+  const place = (graph, node) => graph.phases.findIndex((p) => p.id === node.phase);
+  const before = (graph, node) => graph.phases.slice(0, place(graph, node)).map((p) => p.id).join();
+  return [
+    ...(was.phase !== is.phase ? [`it moved from phase ${was.phase} to ${is.phase}`] : before(pinned, was) !== before(live, is) ? ['other phases come before its own'] : []),
+    ...(was.kind !== is.kind ? [`it is ${is.kind} work now, and was ${was.kind}`] : []),
+    ...(was.units.join() !== is.units.join() ? ['its units are others'] : []),
+    ...(lockAt(project, run.revision, id)?.hash !== lockAt(project, project.baseRef, id)?.hash ? ['its spec, tests or gates were approved again'] : []),
+  ];
+}
+
+/** Why a feature has no time left, or null. The lower limit counts when it was changed since the start. */
+function timeUp(project, { graph: live, finished }, pinned, log, id) {
+  const both = (pick) => Math.min(...[pinned, live].map(pick).filter((n) => n !== undefined));
+  const node = (graph) => graph.nodes.find((n) => n.id === id);
+  const own = both((graph) => node(graph)?.budget_minutes);
+  const { phase } = node(live);
+  const ofPhase = both((graph) => graph.phases.find((p) => p.id === phase)?.budget_minutes);
+  if (finished.has(id)) {
+    const approval = lockAt(project, project.baseRef, id).hash;
+    const limit = Math.min(own, ofPhase);
+    return minutesOf(log, (e) => e.feature === id && e.change && e.approval === approval) >= limit ? `the ${limit} minutes for a change of it are used up` : null;
+  }
+  if (minutesOf(log, inPhase(phase)) >= ofPhase) return `the ${ofPhase} minutes of phase ${phase} are used up`;
+  if (minutesOf(log, (e) => e.feature === id && !e.change) >= own) return `its ${own} minutes are used up`;
+  return null;
+}
+
+/** The step of one feature within a run: nextStep, unless the approval it was started on or its time is gone. */
+function stepOf(project, run, pinned, log, id) {
+  const step = nextStep(project, id);
+  if (step.code !== EXIT.AGENT) return step;
+  const order = orderOf(project);
+  if (!order.finished.has(id)) {
+    const changes = changesOf(project, run, pinned, order.graph, id);
+    if (changes.length) return human('changed', changes, [`Look at what changed since ${short(run.revision)}. To go on by it: ${again(run.selector)}`]);
+  }
+  const why = timeUp(project, order, pinned, log, id);
+  if (!why) return step;
+  return unsaved(project, id) ?? human('out-of-time', [why], [`Raise budget_minutes in the graph and merge that, then ${again(run.selector)}`]);
+}
+
+/** Work that only this computer has is pushed before a run stops for its time. */
+function unsaved({ root, baseRef }, id) {
+  const branch = branchOf(id);
+  if (currentBranch(root) !== branch) return null;
+  const isDirty = dirtyPaths(root).length > 0;
+  const isPushed = commitOf(root, `origin/${branch}`) === commitOf(root, 'HEAD') || isAncestor(root, 'HEAD', baseRef);
+  if (!isDirty && isPushed) return null;
+  return { state: 'out-of-time', code: EXIT.AGENT, reasons: ['the time is used up, and work here is not pushed'], steps: [...(isDirty ? [`Commit what is there on ${branch}`] : []), `git push origin HEAD:refs/heads/${branch}`] };
+}
+
+/** The one step a phase or the graph needs now: that of the feature whose turn it is, with its id in `feature`. */
+function stepAmong(project, run, pinned, log) {
+  const { shown, order } = resolve(project);
+  const ids = selected(pinned, run.selector);
+  const nodes = [...shown.nodes.filter((n) => ids.includes(n.id)), ...ids.filter((id) => !order.graph.nodes.some((n) => n.id === id)).map((id) => ({ id, state: 'removed' }))];
+  const merged = nodes.filter((n) => n.state === 'merged').map((n) => n.id);
+  const reviews = nodes.filter((n) => n.state === 'awaiting_review').map((n) => ({ id: n.id, url: n.pr }));
+  const held = nodes.filter((n) => n.state === 'waiting' || n.state === 'removed' || (n.need_human && n.state !== 'awaiting_review'))
+    .map((n) => (n.state === 'removed' ? { id: n.id, reasons: ['it is no longer in the graph'], steps: [`To go on without it: ${again(run.selector)}`] } : { id: n.id, reasons: n.reasons, steps: n.decision ? [n.decision] : [] }));
+  const known = new Set([...merged, ...reviews.map((r) => r.id), ...held.map((h) => h.id)]);
+
+  // work that was begun goes first, and of that the one on this computer, which may be further than origin knows
+  const turn = (n) => (currentBranch(project.root) === branchOf(n.id) ? 0 : n.can_start ? 2 : 1);
+  for (const { id } of nodes.filter((n) => !known.has(n.id)).sort((a, b) => turn(a) - turn(b))) {
+    const step = stepOf(project, run, pinned, log, id);
+    if (step.code === EXIT.AGENT || step.state === 'offline') return { ...step, feature: id };
+    if (step.code === EXIT.DONE) (step.pull ? reviews.push({ id, url: step.pull.url }) : merged.push(id));
+    else held.push({ id, reasons: step.reasons, steps: step.steps });
+  }
+  const steps = [...new Set([...reviews.map((r) => `Read and merge ${r.url} (${r.id})`), ...held.flatMap((h) => h.steps)])];
+  const reasons = [
+    ...(merged.length ? [`merged: ${merged.join(', ')}`] : []),
+    ...(reviews.length ? [`ready for review: ${reviews.map((r) => r.id).join(', ')}`] : []),
+    ...held.flatMap((h) => h.reasons.map((r) => `${h.id}: ${r}`)),
+  ];
+  if (!held.length) return { state: 'done', code: EXIT.DONE, reasons, steps };
+  return human('needs-you', reasons, [...steps, `Then go on: /godwit:run ${run.selector}`]);
+}
+
+/** The step a run needs now, recorded with its time. */
+export function runStep(project, selector) {
+  const log = readLog(project);
+  const run = lastRun(log, selector);
+  if (!run) return human('not-started', ['no run was started with this'], [`Start it: /godwit:run ${selector}`]);
+  const pinned = pinnedGraph(project, run);
+  const isOne = isFeature(pinned, selector);
+  const step = isOne ? { ...stepOf(project, run, pinned, log, selector), feature: selector } : stepAmong(project, run, pinned, log);
+  if (step.state === 'offline') return step;
+  if (step.code === EXIT.AGENT) {
+    const { graph, finished } = orderOf(project);
+    const { feature } = step;
+    const { phase } = graph.nodes.find((n) => n.id === feature);
+    addEvent(project, { run: run.run, do: 'step', feature, phase, approval: lockAt(project, project.baseRef, feature).hash, change: finished.has(feature), state: step.state });
+  } else {
+    const kind = step.code === EXIT.DONE ? 'end' : 'stop';
+    if (run.events.at(-1).do !== kind) addEvent(project, { run: run.run, do: kind, state: step.state });
+  }
+  return step;
+}
+
+/** Where a phase or the graph stands, without a run and without recording anything. */
+export function scopeStatus(project, selector) {
+  const { shown, order } = resolve(project);
+  const ids = selected(order.graph, selector);
+  const nodes = shown.nodes.filter((n) => ids.includes(n.id));
+  const isOpen = (n) => !['merged', 'awaiting_review'].includes(n.state);
+  const canMove = nodes.some((n) => isOpen(n) && n.state !== 'waiting' && !n.need_human);
+  return { nodes, code: !nodes.some(isOpen) ? EXIT.DONE : canMove ? EXIT.AGENT : EXIT.HUMAN };
+}
+
+/** Whether a selector is a phase or the graph, and not one feature. When origin does not answer, what is here decides. */
+export function isScope(project, selector) {
+  if (selector === GRAPH_SCOPE) return true;
+  fetchBranches(project.root, project.base, branchOf(''));
+  return orderOf(project).graph?.phases.some((p) => p.id === selector) ?? false;
+}
+
+/**
+ * Starts a run, or goes on with the last one of the same selector when that did not end. `anew`: by the plan as it is
+ * approved now, whatever was started before.
+ * @returns {string[]} what the human should know before it runs
+ */
+export function startRun(project, selector, anew) {
+  const { root, baseRef } = project;
+  const log = readLog(project);
+  const last = lastRun(log, selector);
+  const isResumed = !anew && last && last.events.at(-1).do !== 'end';
+  const order = orderOf(project);
+  if (order.errors.length) throw new GodwitError(`The plan on ${baseRef} cannot be used:\n${bullets(order.errors).join('\n')}`, EXIT.HUMAN);
+  const run = isResumed ? last : newRun(selector, commitOf(root, baseRef));
+  const graph = isResumed ? pinnedGraph(project, run) : order.graph;
+  const ids = selected(graph, selector);
+  if (!ids) throw new GodwitError(`${selector} is neither a feature nor a phase of the graph on ${baseRef}.`, EXIT.HUMAN);
+  addEvent(project, isResumed ? { run: run.run, do: 'resume' } : run);
+
+  const nodes = graph.nodes.filter((n) => ids.includes(n.id));
+  const people = nodes.filter((n) => specAt(project, run.revision, n.id).acs.some((ac) => ac.check === 'person')).map((n) => n.id);
+  const recent = [...log].reverse().find((e) => e.do !== 'start' && e.do !== 'resume' && ids.includes(e.feature));
+  const isBusy = recent?.do === 'step' && log.findLast((e) => e.run === recent.run) === recent && Date.now() - Date.parse(recent.at) < LONGEST_STEP;
+  return [
+    `${isResumed ? 'Goes on with' : 'Started'} run ${run.run} of ${selector}, by what was approved at ${short(run.revision)}.`,
+    ...bullets([
+      `features: ${ids.join(', ')}`,
+      ...graph.phases.filter((p) => nodes.some((n) => n.phase === p.id)).map((p) => `time for phase ${p.id}: ${p.budget_minutes} minutes, ${Math.floor(minutesOf(log, inPhase(p.id)))} of them used`),
+      `each pull request is merged by a human${people.length ? `; these have ACs only a person can check: ${people.join(', ')}` : ''}`,
+      ...(isBusy ? [`a session took a step of ${recent.feature} at ${recent.at} and has not come back. Two sessions on one feature undo each other's work: make sure that one is over`] : []),
+    ]),
+  ];
+}

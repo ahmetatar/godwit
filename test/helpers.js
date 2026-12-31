@@ -163,6 +163,12 @@ function project(from) {
       const r = exec(process.execPath, [CLI, ...args], cwd, input === undefined ? undefined : typeof input === 'string' ? input : JSON.stringify(input));
       return { code: r.status, out: r.stdout, err: r.stderr, all: r.stdout + r.stderr };
     },
+    /** What godwit next says of a run, which is started first when it was not. */
+    next(...args) {
+      const start = p.godwit(['start', ...args]);
+      if (start.code !== 0) throw new Error(start.err);
+      return p.godwit(['next', ...args]);
+    },
     /** `state code` of godwit status. */
     status(id = 'orders') {
       const r = p.godwit(['status', id]);

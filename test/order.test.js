@@ -28,7 +28,7 @@ test('work that started before the shared work landed is refused, until its bran
   p.git('switch', '-q', 'feature/refunds');
   assert.match(check().err, /- refunds: its branch does not have what comes before it: orders\. Merge origin\/main into it/);
   assert.equal(p.status('refunds'), 'outdated 1');
-  assert.match(p.godwit(['next', 'refunds']).out, /does not have what comes before it: orders[\s\S]*git merge --no-edit origin\/main/);
+  assert.match(p.next('refunds').out, /does not have what comes before it: orders[\s\S]*git merge --no-edit origin\/main/);
   assert.equal(p.godwit(['graph', '--feature', 'refunds', '--json']).out.match(/"next_action": "(.*)"/)[1], 'merge_base');
 
   assert.throws(() => p.git('merge', '-q', '--no-edit', 'origin/main'), /CONFLICT/);

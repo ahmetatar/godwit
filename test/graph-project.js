@@ -96,6 +96,20 @@ function withShortcuts(p) {
       if (r.code !== 0) throw new Error(r.err);
       return JSON.parse(r.out);
     },
+    /** `feature: state code` of the step a run needs now. */
+    turn(...args) {
+      const r = p.godwit(['next', ...args]);
+      return `${r.out.replace(/^Run of .*\n/, '').split('\n')[0] || r.err} ${r.code}`;
+    },
+    /** Adds events to the record of the runs, `minutes` ago. */
+    log(minutes, event) {
+      const at = new Date(Date.now() - minutes * 60_000).toISOString();
+      p.git('fetch', '-q', 'origin');
+      const parent = p.git('ls-remote', 'origin', 'godwit/runs').split('\t')[0];
+      const commit = p.git('commit-tree', p.git('hash-object', '-w', '-t', 'tree', '/dev/null'), ...(parent ? ['-p', parent] : []), '-m', JSON.stringify({ at, ...event }));
+      p.git('push', '-q', 'origin', `${commit}:refs/heads/godwit/runs`);
+    },
+    runs: () => p.git('log', '--reverse', '--format=%B', 'origin/godwit/runs').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
     /** `id: state` of every node, in the graph's order. */
     states: () => p.graph().nodes.map((n) => `${n.id}: ${n.state}`),
     eligible: () => p.graph('--eligible').nodes.map((n) => n.id),

@@ -29,7 +29,7 @@ test('a merge that was taken back is built again from the base, with what the re
   p.git('push', '-q', 'origin', 'main');
   p.git('switch', '-q', 'feature/orders');
   assert.equal(p.status(), 'outdated 1');
-  const command = p.godwit(['next', 'orders']).out.match(/1\. git (.*)/)[1];
+  const command = p.next('orders').out.match(/1\. git (.*)/)[1];
   p.git(...command.split(' '));
   assert.equal(p.status(), 'unbuilt 1');
   assert.match(p.godwit(['brief', 'builder', 'orders']).out, /merged once and taken back[\s\S]*Revert orders: it lost the last page/);
@@ -44,7 +44,7 @@ test('nothing is built while the base fails its own check', () => {
   p.git('fetch', '-q', 'origin');
   p.start();
   assert.equal(p.status(), 'base-broken 2');
-  assert.match(p.godwit(['next', 'orders']).out, /godwit check fails on origin\/main itself[\s\S]*Put origin\/main right/);
+  assert.match(p.next('orders').out, /godwit check fails on origin\/main itself[\s\S]*Put origin\/main right/);
   assert.equal(p.godwit(['brief', 'builder', 'orders']).code, 1);
   onMain('success', () => p.write('other.txt', 'y\n'));
   assert.equal(p.status(), 'outdated 1');

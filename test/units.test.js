@@ -18,7 +18,7 @@ const last = () => p.record(-1 + p.evidence(ID).length, ID);
 const check = () => p.godwit(['check', '--branch', `feature/${ID}`]);
 
 test('units are built in order, each with its own tests, brief and verdict, and only the last opens the pull request', () => {
-  assert.match(p.godwit(['next', ID]).out, /^authentication: unbuilt\nunit registration, 1 of 3\n/);
+  assert.match(p.next(ID).out, /^authentication: unbuilt\nunit registration, 1 of 3\n/);
   const first = brief('builder');
   assert.match(first, /## Your unit: registration \(1 of 3\)[\s\S]*Not now, each has its own turn: login, forgot-password\./);
   assert.match(first, /AC-01: sh test/);
@@ -65,7 +65,7 @@ test('a later unit that breaks an earlier one does not pass, and the builder get
   p.product('authentication-registration', 'authentication-login');
   p.godwit(['verify', ID]);
   assert.equal(p.judge(ID, 2).code, 0);
-  assert.match(p.godwit(['next', ID]).out, /unit forgot-password, 3 of 3/);
+  assert.match(p.next(ID).out, /unit forgot-password, 3 of 3/);
 });
 
 test('a new unit gives no new rounds, and a blocked one says which passed', () => {
@@ -83,7 +83,7 @@ test('a new unit gives no new rounds, and a blocked one says which passed', () =
 test('code changed after the last unit is tested with every unit, and a change of an early one keeps the later ones due', () => {
   p.passUnits(ID);
   p.product(...p.lines(), 'more');
-  assert.match(p.godwit(['next', ID]).out, /^authentication: unbuilt\n\nDo this/); // no unit is left to build
+  assert.match(p.next(ID).out, /^authentication: unbuilt\n\nDo this/); // no unit is left to build
   p.godwit(['verify', ID]);
   assert.equal(last().acs.length, 3);
   assert.equal(p.judge(ID, 3).code, 0);

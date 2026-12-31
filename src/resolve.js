@@ -4,6 +4,7 @@ import { openPulls, pullAt, requiredChecks, slugOf } from './github.js';
 import { brokenBase, deliveryStep } from './next.js';
 import { orderOf } from './order.js';
 import { GRAPH, branchOf } from './project.js';
+import { inPhase, minutesOf, readLog } from './runs.js';
 
 /**
  * The runtime graph: the approved graph on origin's base, held against the branches, the evidence and the pull requests.
@@ -34,7 +35,10 @@ export const NODE_STATES = ['waiting', 'eligible', 'building', 'waiting_for_ci',
  * @returns {{ product: string, revision: string, base: string, phases: object[], nodes: object[] }} revision: the commit
  *   that approved the graph; base: the one it was held against; nodes: in the order their work is taken
  */
-export function resolveGraph(project) {
+export const resolveGraph = (project) => resolve(project).shown;
+
+/** The same, with what orderOf found on the way. */
+export function resolve(project) {
   const { root, base, baseRef } = project;
   const offline = fetchBranches(root, base, branchOf(''));
   if (offline) throw new GodwitError(`origin does not answer, and the approvals are there: ${offline}`, EXIT.HUMAN);
@@ -53,6 +57,7 @@ export function resolveGraph(project) {
     brokenBase: () => (broken === undefined ? (broken = brokenBase(project, slug)) : broken),
   });
 
+  const log = readLog(project);
   const nodes = graph.nodes.map((node) => {
     const branch = branches.has(branchOf(node.id)) ? branchOf(node.id) : null;
     const shown = { node, branch, head: branch && commitOf(root, `origin/${branch}`), pull: pulls.get(branch) };
@@ -67,9 +72,11 @@ export function resolveGraph(project) {
   });
   const phases = graph.phases.map(({ features, ...phase }) => {
     const merged = features.filter((id) => finished.has(id)).length;
-    return { ...phase, total: features.length, merged, accepted: merged === features.length };
+    const spent_minutes = Math.floor(minutesOf(log, inPhase(phase.id)));
+    return { ...phase, spent_minutes, left_minutes: Math.max(phase.budget_minutes - spent_minutes, 0), total: features.length, merged, accepted: merged === features.length };
   });
-  return { product: graph.product, revision: lastTouching(root, baseRef, GRAPH), base: commitOf(root, baseRef), phases, nodes };
+  const shown = { product: graph.product, revision: lastTouching(root, baseRef, GRAPH), base: commitOf(root, baseRef), phases, nodes };
+  return { shown, order };
 }
 
 /** Where the work on a node's branch stands. */

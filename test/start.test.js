@@ -10,15 +10,15 @@ test('a feature goes from an approved spec to a pull request whose CI has passed
   assert.equal(p.status(), 'unapproved 2');
   p.approve();
   assert.equal(p.status(), 'elsewhere 1');
-  const switchTo = p.godwit(['next', 'orders']).out.match(/git switch (.*)/)[1];
+  const switchTo = p.next('orders').out.match(/git switch (.*)/)[1];
   p.git('switch', '-q', ...switchTo.split(' '));
   assert.equal(p.status(), 'unbuilt 1');
-  assert.match(p.godwit(['next', 'orders']).out, /godwit:builder agent with the prompt "orders"[\s\S]*godwit verify orders/);
+  assert.match(p.next('orders').out, /godwit:builder agent with the prompt "orders"[\s\S]*godwit verify orders/);
 
   p.product('orders-find', 'orders-list');
   assert.equal(p.godwit(['verify', 'orders']).code, 0);
   assert.equal(p.status(), 'unjudged 1');
-  assert.match(p.godwit(['next', 'orders']).out, /godwit:evaluator agent with the prompt "orders"/);
+  assert.match(p.next('orders').out, /godwit:evaluator agent with the prompt "orders"/);
   assert.equal(p.godwit(['judge', 'orders'], { input: passAll }).code, 0);
   assert.equal(p.status(), 'passed 1');
 
@@ -58,7 +58,7 @@ test('a session on another branch goes on from the branch on origin', () => {
   p.git('push', '-q', 'origin', 'HEAD:refs/heads/feature/orders');
   p.git('switch', '-q', 'main');
   p.git('branch', '-q', '-D', 'feature/orders');
-  const command = p.godwit(['next', 'orders']).out.match(/git switch (.*)/)[1];
+  const command = p.next('orders').out.match(/git switch (.*)/)[1];
   p.git('switch', '-q', ...command.split(' '));
   assert.equal(p.read('product.txt'), 'orders-find\n');
   assert.equal(p.status(), 'unbuilt 1');

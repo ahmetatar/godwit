@@ -23,7 +23,7 @@ for (const [what, path, text] of [
     assert.equal(p.status(), 'broken 1');
     assert.equal(p.godwit(['verify', 'orders']).code, 1);
     assert.deepEqual(p.evidence(), []);
-    const command = p.godwit(['next', 'orders']).out.match(/1\. (git .*)/)[1];
+    const command = p.next('orders').out.match(/1\. (git .*)/)[1];
     p.git(...command.replaceAll('"', '').split(' ').slice(1));
     p.git('commit', '-q', '-m', 'Restore');
     assert.equal(p.status(), 'unbuilt 1');

@@ -7,7 +7,7 @@ import { EXIT, GodwitError, bullets, print, short, sleep, warn } from './core.js
 import { SCHEMAS, formatCard } from './docs.js';
 import { failures, record } from './evidence.js';
 import { currentBranch, git } from './git.js';
-import { VIEWS, printGraph, viewOf } from './graph-view.js';
+import { VIEWS, line, printGraph, viewOf } from './graph-view.js';
 import { preTool, sessionStart } from './hook.js';
 import { verdictsFrom } from './judge.js';
 import { writeLock } from './lock.js';
@@ -16,6 +16,7 @@ import { openProject, paths, requireBase, requireId } from './project.js';
 import { showPull } from './pull.js';
 import { resolveGraph } from './resolve.js';
 import { runAcs, runGates, runner } from './run.js';
+import { GRAPH_SCOPE, isScope, runStep, scopeStatus, startRun } from './scope.js';
 import { stateAt } from './state.js';
 
 /** How long one `godwit wait` call lasts: less than the longest Bash call, 10 minutes. */
@@ -23,15 +24,38 @@ const WAIT = 9 * 60_000;
 const POLL = 20_000;
 
 const COMMANDS = {
+  start: {
+    usage: 'godwit start <feature or phase> | --graph   [--new]',
+    summary: 'Start a run, or go on with one that did not end; --new: by the plan as it is approved now',
+    options: { graph: { type: 'boolean' }, new: { type: 'boolean' } },
+    run({ cwd, positionals, values }) {
+      print(...startRun(openProject(cwd), selectorOf(positionals, values, this.usage), values.new));
+      return EXIT.DONE;
+    },
+  },
   next: {
-    usage: 'godwit next <id>',
-    summary: 'The one step the feature needs now, and who can take it',
-    run: ({ project, id }) => show(id, nextStep(project, id)),
+    usage: 'godwit next <feature or phase> | --graph',
+    summary: 'The one step the run needs now, and who can take it',
+    options: { graph: { type: 'boolean' } },
+    run({ cwd, positionals, values }) {
+      const selector = selectorOf(positionals, values, this.usage);
+      const step = runStep(openProject(cwd), selector);
+      if (step.feature && step.feature !== selector) print(`Run of ${selector}`);
+      return show(step.feature ?? selector, step, `godwit next ${selector}`);
+    },
   },
   status: {
-    usage: 'godwit status <id>',
-    summary: 'Where the feature stands; only the exit code of this and of next says done',
-    run({ project, id }) {
+    usage: 'godwit status <feature or phase> | --graph',
+    summary: 'Where it stands; only the exit code of this and of next says done',
+    options: { graph: { type: 'boolean' } },
+    run({ cwd, positionals, values }) {
+      const id = selectorOf(positionals, values, this.usage);
+      const project = openProject(cwd);
+      if (isScope(project, id)) {
+        const { nodes, code } = scopeStatus(project, id);
+        print(...nodes.flatMap((n) => [`${n.id}: ${line(n)}`, ...n.reasons.map((r) => `  - ${r}`)]));
+        return code;
+      }
       const { state, code, reasons, local } = nextStep(project, id);
       print(`${id}: ${state}`, ...unitLine(local), ...bullets(reasons));
       return code;
@@ -172,12 +196,19 @@ function partOf(text) {
 }
 
 /** The commands whose only argument is a feature's id. */
-const WITH_ID = ['next', 'status', 'verify', 'change', 'judge', 'pr', 'wait', 'lock'];
+const WITH_ID = ['verify', 'change', 'judge', 'pr', 'wait', 'lock'];
+
+/** What a run is started with: a feature's or a phase's id, or --graph. */
+function selectorOf(positionals, { graph }, usage) {
+  if (!graph) return requireId(positionals, usage);
+  if (positionals.length) throw new GodwitError(`Usage: ${usage}`, EXIT.USAGE);
+  return GRAPH_SCOPE;
+}
 
 /** Which unit is built now, when the feature has more than one. */
 const unitLine = (local) => (local?.unit && local.units.length > 1 ? [`unit ${local.unit}, ${local.units.indexOf(local.unit) + 1} of ${local.units.length}`] : []);
 
-function show(id, { state, code, reasons, steps, local }, again = 'godwit next') {
+function show(id, { state, code, reasons, steps, local }, again = `godwit next ${id}`) {
   print(`${id}: ${state}`, ...unitLine(local), ...bullets(reasons));
   if (steps.length) print('', code === EXIT.AGENT ? `Do this, then ask ${again} again:` : 'For the human:', ...steps.map((s, i) => `${i + 1}. ${s}`));
   return code;

@@ -52,7 +52,7 @@ function blockedBody(project, id, local, reasons) {
     [
       'Is the spec right?',
       `- If it is not, say what it should be: \`/godwit:change ${id} <what should change>\`. The run goes on from there.`,
-      `- If it is, \`godwit lock ${id}\` on the unchanged spec, on a branch of its own and merged, gives the agent new rounds. Then start the run again.`,
+      `- If it is, \`godwit lock ${id}\` on the unchanged spec, on a branch of its own and merged, gives the agent new rounds. Then start the run with \`--new\`, since it goes by the older approval.`,
       `Every failed result, with its output, is in \`${paths(id).evidence}/\`.`,
     ].join('\n'),
     ...unitsPart(local),

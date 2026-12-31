@@ -155,6 +155,24 @@ export const unmergedIn = (root, ref, baseRef, prefix) => lines(git(root, 'for-e
 /** The last commit up to `ref` that touched a file. */
 export const lastTouching = (root, ref, path) => git(root, 'log', '-1', '--format=%H', ref, '--', path);
 
+/** The messages of a branch's commits, oldest first; none when it does not exist. */
+export const messagesOf = (root, ref) => nulls(tryGit(root, 'log', '--reverse', '--first-parent', '-z', '--format=%B', ref));
+
+/** Makes a commit without files on top of `ref`, or a first one when that is not there. Returns it; no branch moves. */
+export function commitEmpty(root, ref, message) {
+  const parent = commitOf(root, ref);
+  const tree = git(root, 'hash-object', '-w', '-t', 'tree', '/dev/null');
+  return git(root, 'commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', message);
+}
+
+/** Pushes one commit to a branch that must not have moved. Returns why it could not, or null. */
+export function pushCommit(root, commit, branch) {
+  const r = run(root, ['push', '-q', 'origin', `${commit}:refs/heads/${branch}`]);
+  if (r.status !== 0) return r.stderr.trim();
+  run(root, ['update-ref', `refs/remotes/origin/${branch}`, commit]);
+  return null;
+}
+
 /** Pushes HEAD to the branch on origin. Returns why it could not, or null. */
 export function push(root, branch) {
   const r = run(root, ['push', '-q', 'origin', `HEAD:refs/heads/${branch}`]);
