@@ -66,6 +66,6 @@ export function printGraph({ product, revision, base, phases = [], nodes, states
 }
 
 function line(n) {
-  const active = n.current_unit ? `unit ${n.current_unit}, ${n.completed_units} of ${n.total_units} done` : '';
+  const active = n.current_unit ? `unit ${n.current_unit}, ${n.completed_units} of ${n.total_units} passed` : '';
   return [n.state, active, n.round > 1 ? `round ${n.round}` : '', n.next_action ? `next: ${n.next_action}` : '', n.pr ?? ''].filter(Boolean).join('; ');
 }

@@ -101,10 +101,10 @@ function buildProblems(project, head, id) {
   if (!approved) return [`its spec is not approved: ${paths(id).lock} is not on ${project.baseRef}`];
   if (!follows(lockAt(project, head, id), approved)) return [`${paths(id).lock} is not the one on ${project.baseRef}`];
   const lost = rewritten(project.root, forkPoint(project.root, project.baseRef, head), head, paths(id).evidence);
-  const { name, reasons } = stateAt(project, head, id);
+  const { name, reasons, unit } = stateAt(project, head, id);
   return [
     ...lost.map((p) => `${p} was changed or removed after it was recorded`),
-    ...(name === 'passed' ? [] : [`${name}${reasons.length ? `: ${reasons.join('; ')}` : ''}`]),
+    ...(name === 'passed' ? [] : [`${name}${unit ? ` at its unit ${unit}` : ''}${reasons.length ? `: ${reasons.join('; ')}` : ''}`]),
   ];
 }
 

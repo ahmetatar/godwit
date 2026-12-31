@@ -131,6 +131,12 @@ export function unitProblems({ id, units }, spec) {
   ];
 }
 
+/** A feature's units in build order, as a commit has them; without a graph to ask, in the order the spec names them. */
+export function unitsAt(project, ref, id, spec) {
+  const node = draftGraph(project, ref).graph?.nodes?.find((n) => n.id === id);
+  return node?.units ?? [...new Set(spec.acs.map((ac) => ac.unit))];
+}
+
 /** The graph alone in a commit: { errors, graph }. The specs and locks it needs may still be missing. */
 export function draftGraph(project, ref) {
   const text = readAt(project.root, ref, GRAPH);

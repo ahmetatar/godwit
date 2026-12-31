@@ -12,7 +12,7 @@ import { preTool, sessionStart } from './hook.js';
 import { verdictsFrom } from './judge.js';
 import { writeLock } from './lock.js';
 import { nextStep, requireBranch } from './next.js';
-import { openProject, paths, requireBase, requireId, specAt } from './project.js';
+import { openProject, paths, requireBase, requireId } from './project.js';
 import { showPull } from './pull.js';
 import { resolveGraph } from './resolve.js';
 import { runAcs, runGates, runner } from './run.js';
@@ -32,8 +32,8 @@ const COMMANDS = {
     usage: 'godwit status <id>',
     summary: 'Where the feature stands; only the exit code of this and of next says done',
     run({ project, id }) {
-      const { state, code, reasons } = nextStep(project, id);
-      print(`${id}: ${state}`, ...bullets(reasons));
+      const { state, code, reasons, local } = nextStep(project, id);
+      print(`${id}: ${state}`, ...unitLine(local), ...bullets(reasons));
       return code;
     },
   },
@@ -53,7 +53,7 @@ const COMMANDS = {
   },
   verify: {
     usage: 'godwit verify <id>',
-    summary: 'Run every gate and AC test on this commit and record the result',
+    summary: 'Run every gate and the AC tests due so far on this commit and record the result',
     run: ({ project, id }) => verify(project, id),
   },
   brief: {
@@ -174,8 +174,11 @@ function partOf(text) {
 /** The commands whose only argument is a feature's id. */
 const WITH_ID = ['next', 'status', 'verify', 'change', 'judge', 'pr', 'wait', 'lock'];
 
-function show(id, { state, code, reasons, steps }, again = 'godwit next') {
-  print(`${id}: ${state}`, ...bullets(reasons));
+/** Which unit is built now, when the feature has more than one. */
+const unitLine = (local) => (local?.unit && local.units.length > 1 ? [`unit ${local.unit}, ${local.units.indexOf(local.unit) + 1} of ${local.units.length}`] : []);
+
+function show(id, { state, code, reasons, steps, local }, again = 'godwit next') {
+  print(`${id}: ${state}`, ...unitLine(local), ...bullets(reasons));
   if (steps.length) print('', code === EXIT.AGENT ? `Do this, then ask ${again} again:` : 'For the human:', ...steps.map((s, i) => `${i + 1}. ${s}`));
   return code;
 }
@@ -186,7 +189,7 @@ function onBranch(project, id) {
   requireBranch(project, id);
   const local = stateAt(project, 'HEAD', id);
   if (['unlocked', 'broken'].includes(local.name)) throw new GodwitError(`${id} is ${local.name}. godwit next ${id} says what to do.\n${bullets(local.reasons).join('\n')}`);
-  return { local, spec: specAt(project, 'HEAD', id), commit: git(project.root, 'rev-parse', 'HEAD') };
+  return { local, commit: git(project.root, 'rev-parse', 'HEAD') };
 }
 
 function save(project, id, result) {
@@ -198,20 +201,20 @@ function save(project, id, result) {
 }
 
 function verify(project, id) {
-  const { local, spec, commit } = onBranch(project, id);
-  print(`Verifying ${id} on ${short(commit)}`);
+  const { local, commit } = onBranch(project, id);
+  print(`Verifying ${id} on ${short(commit)}`, ...unitLine(local));
   const run = runner(project);
-  const result = { kind: 'tests', commit, lock: local.lock.hash, gates: runGates(project, run), acs: runAcs(project, spec, run) };
+  const result = { kind: 'tests', commit, lock: local.lock.hash, units: local.due, gates: runGates(project, run), acs: runAcs(project, local.spec, run) };
   requireBranch(project, id); // a run that changed files did not run on this commit alone
   return save(project, id, result);
 }
 
 function judge(project, id) {
-  const { local, spec } = onBranch(project, id);
+  const { local } = onBranch(project, id);
   if (local.name !== 'unjudged') {
     throw new GodwitError(`No verdicts taken: ${id} is ${local.name}. ${local.tests ? 'This code has its verdicts.' : 'There is no passing test result for this commit; run godwit verify first.'}`);
   }
-  return save(project, id, verdictsFrom(project, spec, local, readFileSync(0, 'utf8')));
+  return save(project, id, verdictsFrom(project, local.spec, local, readFileSync(0, 'utf8')));
 }
 
 function help() {

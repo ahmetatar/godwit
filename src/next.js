@@ -1,6 +1,6 @@
 import { EXIT, GodwitError, short } from './core.js';
-import { commitOf, commitsTouching, currentBranch, dirtyPaths, fetchOrigin, forkPoint, git, isAncestor, readAt } from './git.js';
-import { checksOn, openPull, requiredChecks, slugOf } from './github.js';
+import { commitOf, commitsTouching, conflicted, currentBranch, dirtyPaths, fetchOrigin, forkPoint, git, isAncestor, readAt } from './git.js';
+import { CHECK, checksOn, openPull, requiredChecks, slugOf } from './github.js';
 import { follows, lockAt } from './lock.js';
 import { orderOf, some } from './order.js';
 import { branchOf, paths } from './project.js';
@@ -44,6 +44,8 @@ export function nextStep(project, id) {
     const own = [branch, `origin/${branch}`].find((b) => commitOf(root, b));
     return agent('elsewhere', [`the feature is built on ${branch}`], [own === branch ? `git switch ${branch}` : `git switch --no-track -c ${branch} ${own ?? baseRef}`]);
   }
+  const clash = conflicted(root);
+  if (clash.length) return agent('conflict', [`a merge was not finished: ${some(clash)}`], buildSteps(id));
   const dirty = dirtyPaths(root);
   if (dirty.length) return agent('uncommitted', [`uncommitted: ${some(dirty)}`], [`Commit it (or remove what does not belong), then: git push origin HEAD:refs/heads/${branch}`]);
   const remote = commitOf(root, `origin/${branch}`);
@@ -54,8 +56,20 @@ export function nextStep(project, id) {
 /** What deliveryStep asks GitHub, for one feature. */
 const live = (project) => {
   const slug = slugOf(project.root);
-  return { slug, pullOf: (branch) => openPull(slug, branch), required: () => requiredChecks(slug, project.base) };
+  return { slug, pullOf: (branch) => openPull(slug, branch), required: () => requiredChecks(slug, project.base), brokenBase: () => brokenBase(project, slug) };
 };
+
+/** Why no feature can pass now: the base fails its own check, which runs when something is merged into it. Else null. */
+export function brokenBase({ root, baseRef }, slug) {
+  const head = commitOf(root, baseRef);
+  const [{ state, url }] = checksOn(slug, head, [CHECK]);
+  return state === 'failed' ? `${CHECK} fails on ${baseRef} itself (${short(head)}, ${url ?? 'no address'})` : null;
+}
+
+const buildSteps = (id) => [
+  `Start the godwit:builder agent with the prompt "${id}" and nothing else, and wait until it ends.`,
+  `godwit verify ${id}   (${LONG})`,
+];
 
 const agent = (state, reasons, steps, more) => ({ state, code: EXIT.AGENT, reasons, steps, ...more });
 const human = (state, reasons, steps, more) => ({ state, code: EXIT.HUMAN, reasons, steps, ...more });
@@ -63,12 +77,16 @@ const human = (state, reasons, steps, more) => ({ state, code: EXIT.HUMAN, reaso
 /**
  * The one step the work on a feature's branch needs, by the commit `ref`: from the build to the pull request.
  * @param {object} order what orderOf found
- * @param {() => { slug: string, pullOf: Function, required: Function }} hub asked only once the work here has passed or is blocked
+ * @param {() => { slug: string, pullOf: Function, required: Function, brokenBase: Function }} hub asked only before the first
+ *   build, and once the work here has passed or is blocked
  */
 export function deliveryStep(project, id, ref, order, hub = () => live(project)) {
   const { root, baseRef } = project;
   const branch = branchOf(id);
   const approved = lockAt(project, baseRef, id);
+  const head = commitOf(root, ref);
+  // nothing of its own: not begun, or merged and then taken back on the base, which leaves the old results here
+  if (head !== commitOf(root, baseRef) && isAncestor(root, ref, baseRef)) return agent('outdated', [`the branch has nothing that ${baseRef} does not`], [`git merge --ff-only ${baseRef}`]);
   const lacking = order.lacking(id, ref);
   if (lacking.length) return agent('outdated', [`the branch does not have what comes before it: ${some(lacking)}`], [`git merge --no-edit ${baseRef}`]);
   if (!follows(lockAt(project, ref, id), approved)) {
@@ -78,10 +96,8 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
 
   // the work
   const local = stateAt(project, ref, id);
-  const build = [
-    `Start the godwit:builder agent with the prompt "${id}" and nothing else, and wait until it ends.`,
-    `godwit verify ${id}   (${LONG})`,
-  ];
+  const build = buildSteps(id);
+  const baseFails = (reason, more) => human('base-broken', [reason], [`Put ${baseRef} right in a pull request of its own and merge that: until then no feature can pass.`], { local, ...more });
   if (local.name === 'broken') {
     const guarded = local.reasons.flatMap((r) => r.match(/^(.*) is not this branch's to change$/)?.[1] ?? []);
     if (!guarded.length) return human('broken', local.reasons, [`Lock the spec again on a branch of its own (godwit lock ${id}) and merge that.`], { local });
@@ -95,15 +111,18 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
   }
   if (local.name !== 'passed' && local.name !== 'unjudged' && local.rounds >= MAX_ROUNDS) {
     const { pullOf } = hub();
-    return blocked(id, local, [`${local.rounds} rounds failed`, ...(local.reasons.length ? local.reasons : ['the last fix was not verified'])], pullOf(branch));
+    return blocked(id, local, [`${local.rounds} rounds failed`, ...(local.reasons.length ? local.reasons : [local.records.some((r) => sameWork(r, local)) || !local.unit ? 'the last fix was not verified' : `its unit ${local.unit} is not built`])], pullOf(branch));
+  }
+  if (local.name === 'unbuilt' && !local.records.length) {
+    const reason = hub().brokenBase();
+    if (reason) return baseFails(reason);
   }
   if (local.name === 'unbuilt' || local.name === 'failing') return agent(local.name, local.reasons, build, { local });
   if (local.name === 'unjudged') return agent('unjudged', [], [`Start the godwit:evaluator agent with the prompt "${id}" and nothing else, and wait until it ends.`], { local });
 
   // the pull request
-  const head = commitOf(root, ref);
   if (commitOf(root, `origin/${branch}`) !== head) return agent('unpushed', [], [`git push origin HEAD:refs/heads/${branch}`], { local });
-  const { slug, pullOf, required } = hub();
+  const { slug, pullOf, required, brokenBase: whyBroken } = hub();
   const pull = pullOf(branch);
   const showIt = () => agent('passed', [], [`godwit pr ${id}`], { local, pull });
   if (!pull) return showIt();
@@ -111,12 +130,16 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
   const failed = checks.filter((c) => c.state === 'failed');
   const reasons = failed.map((c) => `CI: ${c.name} failed on ${short(head)} (${c.url ?? 'no address'})`);
   if (failed.length) {
+    const reason = whyBroken();
+    if (reason) return baseFails(reason, { pull });
     const count = failedInCi(project, id, ref, slug, checks.map((c) => c.name));
     if (count > MAX_CI_FIXES) return blocked(id, local, [`CI failed ${count} times`, ...reasons], pull);
   }
   if (pull.draft || !pull.body.includes(markerOf('passed', local)) || readAt(root, ref, paths(id).decisions) !== null) return showIt();
-  if (failed.length) return agent('ci-failed', reasons, build, { local, pull, failed });
   if (pull.mergeable === false) return agent('conflict', [`the branch conflicts with ${baseRef}`], build, { local, pull });
+  // that result was for an older base, which may have been at fault
+  if (failed.length && !isAncestor(root, baseRef, ref)) return agent('outdated', [...reasons, `${baseRef} has moved since`], [`git merge --no-edit ${baseRef}`], { local, pull });
+  if (failed.length) return agent('ci-failed', reasons, build, { local, pull, failed });
   const running = checks.filter((c) => c.state === 'running').map((c) => c.name);
   if (running.length) {
     const since = Math.max(Date.parse(git(root, 'show', '-s', '--format=%cI', head)), Date.parse(pull.createdAt));
@@ -125,6 +148,9 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
   }
   return { state: 'done', code: EXIT.DONE, reasons: [], steps: [`The run is over. The human reads and merges ${pull.url}`], local, pull };
 }
+
+/** Whether a result was for the units due now. */
+const sameWork = (record, { due }) => record.units?.length === due.length;
 
 const commitRestored = 'git commit -m "Restore the approved files", then ask again.';
 

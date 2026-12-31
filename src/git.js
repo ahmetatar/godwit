@@ -91,6 +91,12 @@ export const commitsTouching = (root, from, to, ...paths) => lines(git(root, 'lo
 /** Those that removed `path`, oldest first. */
 export const commitsRemoving = (root, from, to, path) => lines(git(root, 'log', '--reverse', '--first-parent', '--no-renames', '--diff-filter=D', '--format=%H', `${from}..${to}`, '--', path));
 
+/** The last commit up to `ref` that removed a file under `dir`, with its message, or null. */
+export const lastRemoving = (root, ref, dir) => git(root, 'log', '-1', '--no-renames', '--diff-filter=D', '--format=%h %B', ref, '--', `${dir}/`).trim() || null;
+
+/** The files a merge that is not finished left in conflict. */
+export const conflicted = (root) => nulls(git(root, 'diff', '--name-only', '--diff-filter=U', '-z'));
+
 /**
  * Whether what was found on commit `from` still holds on `to`: nothing but notes changed since, or the only other
  * changes came with merges of the base that had no conflict.

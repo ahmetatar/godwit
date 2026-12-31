@@ -1,6 +1,6 @@
 import { bullets, short } from './core.js';
 import { failures } from './evidence.js';
-import { forkPoint, git, isAncestor } from './git.js';
+import { forkPoint, git, isAncestor, lastRemoving } from './git.js';
 import { failureLog, slugOf } from './github.js';
 import { MAX_ROUNDS, judgedAcs } from './state.js';
 import { FEATURES, paths, readable, specAt, testCommand } from './project.js';
@@ -21,9 +21,40 @@ function fit(parts) {
   }).join('\n\n');
 }
 
-const specPart = (project, id) => ({
-  title: `## The spec (${paths(id).spec}, locked)`, text: readable(project, 'HEAD', paths(id).spec), command: `read ${paths(id).spec}`,
-});
+/** The spec, with only the ACs of `ids` when they are given. */
+function specPart(project, id, ids) {
+  const [head, ...acs] = readable(project, 'HEAD', paths(id).spec).split(/^(?=### `AC-\d+`)/m);
+  const wanted = acs.filter((ac) => !ids || ids.includes(ac.match(/AC-\d+/)[0]));
+  const rest = acs.length - wanted.length;
+  return {
+    title: `## The spec (${paths(id).spec}, locked${rest ? `; ${rest} ACs of other units are left out` : ''})`,
+    text: [head, ...wanted].join(''),
+    command: `read ${paths(id).spec}`,
+  };
+}
+
+/** What to build now and what not yet, for a feature with several units. */
+function unitPart({ units, unit, due } = {}) {
+  if (!unit || units.length === 1) return [];
+  const earlier = due.filter((u) => u !== unit);
+  const later = units.filter((u) => !due.includes(u));
+  return [[
+    `## Your unit: ${unit} (${units.indexOf(unit) + 1} of ${units.length})`,
+    'Build this one and no other.',
+    ...(earlier.length ? [`Built before it, and their ACs still have to pass: ${earlier.join(', ')}.`] : []),
+    ...(later.length ? [`Not now, each has its own turn: ${later.join(', ')}.`] : []),
+  ].join('\n\n')];
+}
+
+/** The ACs a builder has to read in full: those of its unit, and any that failed. */
+function acsToBuild({ unit, spec, tests, verdicts } = {}) {
+  if (!unit) return undefined;
+  const failed = [
+    ...(tests?.acs ?? []).filter((ac) => ac.runs.some((r) => r.code !== 0)),
+    ...(verdicts?.acs ?? []).filter((ac) => ac.verdict !== 'pass'),
+  ].map((ac) => ac.id);
+  return spec.acs.filter((ac) => ac.unit === unit || failed.includes(ac.id)).map((ac) => ac.id);
+}
 
 /** The builder's start: the spec, where the work stands and what failed last. */
 export function builderBrief(project, id, step) {
@@ -31,21 +62,22 @@ export function builderBrief(project, id, step) {
   const spec = specAt(project, 'HEAD', id);
   const point = forkPoint(root, baseRef, 'HEAD');
   const commits = git(root, 'log', '--reverse', '--format=%h %s', `${point}..HEAD`);
-  const tests = spec.acs.flatMap((ac) => ac.tests.map((t) => `${ac.id}: ${testCommand(project, t)}`));
+  const tests = (step.local?.spec ?? spec).acs.flatMap((ac) => ac.tests.map((t) => `${ac.id}: ${testCommand(project, t)}`));
   return fit([
     `# Build ${id}: ${spec.title}`,
+    ...unitPart(step.local),
     `Locked, not yours to change: everything in ${project.testRoots.join(', ')}, the specs, architecture.md, the godwit workflow.`,
     `## Commands\n\n${bullets([...project.gates.map((g) => `gate: ${g}`), ...tests]).join('\n')}`,
     `## Commits on this branch\n\n${commits || 'none yet'}`,
     { title: '## Why you were started', text: reasonFor(project, id, step), command: `read the last files in ${paths(id).evidence}/` },
-    specPart(project, id),
+    specPart(project, id, acsToBuild(step.local)),
   ]);
 }
 
 /** What the builder is there for: a first build, or the failure it has to fix, with its output. */
 function reasonFor(project, id, { state, reasons, local, failed }) {
   const fix = 'Fix the cause for every input it covers. A fault the evaluator found becomes a unit test first, then the fix.';
-  if (state === 'conflict') return `The branch conflicts with ${project.baseRef}. Merge it (git merge ${project.baseRef}), keep what both sides do, and commit.`;
+  if (state === 'conflict') return `${reasons.join('; ')}. Finish the merge, or start it with git merge ${project.baseRef}. Keep what both sides do, and commit.`;
   if (state === 'ci-failed') {
     const slug = slugOf(project.root);
     return [`These checks passed here and failed in CI. ${fix}`, ...failed.map((c) => `### ${c.name}\n\n${failureLog(slug, c)}`)].join('\n\n');
@@ -60,6 +92,8 @@ function reasonFor(project, id, { state, reasons, local, failed }) {
     return `The human changed the spec, last of all: "${local.change.asked.at(-1)}". Make the product do what it says now, and leave the rest as it is. What changed in the spec:\n\n${specDiff(project, id, since)}`;
   }
   const last = local?.records.at(-1);
+  const undone = !last && lastRemoving(project.root, project.baseRef, paths(id).evidence);
+  if (undone) return `The feature was merged once and taken back by the commit below. Build it again without what was wrong with it.\n\n${undone}`;
   return last && failures(last).length
     ? `The code changed since the last failure (${last.name}) and was not verified. Go on from there:\n\n${bullets(failures(last)).join('\n')}`
     : 'The feature is not finished. Go on from the commits above, or start it.';
@@ -76,8 +110,8 @@ const specDiff = (project, id, since) => git(project.root, 'diff', since, 'HEAD'
 /** The evaluator's start: which ACs to judge, what their tests try, and the code to read. */
 export function evaluatorBrief(project, id, { local }) {
   const { root } = project;
-  const spec = specAt(project, 'HEAD', id);
-  const { before, tests } = local;
+  const { before, tests, spec, units, due } = local;
+  const later = units.filter((unit) => !due.includes(unit));
   const since = sinceOf(project, local);
   const newSpec = before && before.lock !== local.lock.hash ? specDiff(project, id, since) : '';
   const scope = ['--', '.', `:(exclude)${FEATURES}`, ...project.testRoots.map((r) => `:(exclude)${r}`), ...LOCKFILES.map((f) => `:(exclude,glob)**/${f}`)];
@@ -88,7 +122,8 @@ export function evaluatorBrief(project, id, { local }) {
   const again = acs.filter((ac) => !must.has(ac.id));
   return fit([
     `# Judge ${id}: ${spec.title}`,
-    `Commit ${short(tests.commit)}. Every gate and AC test passes on it (${tests.path}).`,
+    `Commit ${short(tests.commit)}. Every gate and every AC test due so far passes on it (${tests.path}).`,
+    ...(later.length ? [`Units built so far: ${due.join(', ')}. Not built yet, so their absence is no fault: ${later.join(', ')}.`] : []),
     `## Judge these\n\n${bullets(acs.filter((ac) => must.has(ac.id)).map(line)).join('\n') || 'None by themselves.'}`,
     ...(before ? [
       `## Passed on ${short(before.commit)}\n\nBefore you run anything, trace each through the diff below${newSpec ? ' and the change of the spec' : ''}. Judge it again when the diff can touch it, and say how in \`reach\`. Otherwise list it as untouched, and say why it cannot.\n\n${bullets(again.map(line)).join('\n') || 'None.'}`,
@@ -96,7 +131,7 @@ export function evaluatorBrief(project, id, { local }) {
     ] : []),
     `## How to run the product\n\n${project.product}`,
     `## Quality policy\n\n${project.policy}`,
-    specPart(project, id),
+    specPart(project, id, later.length ? spec.acs.map((ac) => ac.id) : undefined),
     ...(newSpec ? [{ title: `## What the human changed in the spec since your last verdicts`, text: newSpec, command: `git diff ${short(since)} HEAD -- ${paths(id).spec}` }] : []),
     { title: `## The diff since ${before ? 'your last verdicts' : 'the base'} (without specs, AC tests and lock files)`, text: git(root, 'diff', since, 'HEAD', ...scope), command: `git diff ${short(since)} HEAD ${scope.map((s) => (s.startsWith(':') ? `'${s}'` : s)).join(' ')}` },
   ]);

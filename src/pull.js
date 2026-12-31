@@ -37,6 +37,7 @@ function passedBody(project, id, spec, local) {
       `## Only a person can check these\n\nMerging signs them off. Check them on ${short(tests.commit)}.`,
       ...people.map((ac) => [`### ${ac.id} ${ac.title}`, `Why a person: ${ac.why}`, bullets(ac.steps.map((s) => `**${s.keyword}** ${s.text}`)).join('\n'), `Example: ${ac.example}`].join('\n\n')),
     ] : []),
+    ...unitsPart(local),
     `## Acceptance criteria\n\n| AC | Its test | The evaluator |\n|---|---|---|\n${rows.join('\n')}`,
     ...decisions(project, id),
     ...(verdicts.notes?.length ? [`## The evaluator's notes\n\nThey block nothing.\n\n${bullets(verdicts.notes).join('\n')}`] : []),
@@ -54,9 +55,17 @@ function blockedBody(project, id, local, reasons) {
       `- If it is, \`godwit lock ${id}\` on the unchanged spec, on a branch of its own and merged, gives the agent new rounds. Then start the run again.`,
       `Every failed result, with its output, is in \`${paths(id).evidence}/\`.`,
     ].join('\n'),
+    ...unitsPart(local),
     ...changePart(project, id),
     ...decisions(project, id),
   ].join('\n\n');
+}
+
+/** The units in build order, each with the commit it first passed on. */
+function unitsPart({ units = [], unit, passedOn }) {
+  if (units.length < 2) return [];
+  const line = (u) => (passedOn.has(u) ? `${u}: passed on ${short(passedOn.get(u))}` : u === unit ? `${u}: **stopped here**` : `${u}: not started`);
+  return [`## Units\n\n${units.map((u, i) => `${i + 1}. ${line(u)}`).join('\n')}`];
 }
 
 function decisions(project, id) {

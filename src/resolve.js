@@ -1,10 +1,9 @@
 import { EXIT, GodwitError, bullets } from './core.js';
-import { failures } from './evidence.js';
 import { branchesOf, commitOf, fetchBranches, lastTouching } from './git.js';
 import { openPulls, pullAt, requiredChecks, slugOf } from './github.js';
-import { deliveryStep } from './next.js';
+import { brokenBase, deliveryStep } from './next.js';
 import { orderOf } from './order.js';
-import { GRAPH, branchOf, specAt } from './project.js';
+import { GRAPH, branchOf } from './project.js';
 
 /**
  * The runtime graph: the approved graph on origin's base, held against the branches, the evidence and the pull requests.
@@ -23,6 +22,7 @@ const STEPS = {
   conflict: ['building', 'fix'],
   'waiting-for-ci': ['waiting_for_ci', 'wait'],
   'ci-silent': ['waiting_for_ci', null],
+  'base-broken': ['blocked', null],
   blocked: ['blocked', 'open_pr'],
   done: ['awaiting_review', 'review'],
 };
@@ -45,10 +45,12 @@ export function resolveGraph(project) {
   const slug = slugOf(root);
   const pulls = openPulls(slug);
   let required;
+  let broken;
   const hub = () => ({
     slug,
     pullOf: (branch) => (pulls.has(branch) ? pullAt(slug, pulls.get(branch).number) : null),
     required: () => (required ??= requiredChecks(slug, base)),
+    brokenBase: () => (broken === undefined ? (broken = brokenBase(project, slug)) : broken),
   });
 
   const nodes = graph.nodes.map((node) => {
@@ -57,7 +59,10 @@ export function resolveGraph(project) {
     if (finished.has(node.id)) return nodeOf(shown, { state: 'merged', done: node.units.length });
     const reasons = order.unmet(node.id);
     if (reasons.length) return nodeOf(shown, { state: 'waiting', reasons });
-    if (!branch) return nodeOf(shown, { state: 'eligible', next_action: 'start' });
+    if (!branch) {
+      const reason = hub().brokenBase();
+      return nodeOf(shown, reason ? { state: 'waiting', reasons: [reason] } : { state: 'eligible', next_action: 'start' });
+    }
     return nodeOf(shown, delivery(project, node, `origin/${branch}`, order, hub));
   });
   const phases = graph.phases.map(({ features, ...phase }) => {
@@ -81,20 +86,12 @@ function delivery(project, node, ref, order, hub) {
     reasons: step.reasons,
     decision: state === 'awaiting_review' ? `Read and merge ${step.pull.url}` : isHuman ? step.steps.join(' ') : null,
     round: step.local ? step.local.rounds + 1 : null,
-    done: step.local ? unitsDone(node, specAt(project, ref, node.id), step.local) : 0,
+    unit: step.local?.unit ?? null,
+    done: step.local?.passedOn?.size ?? 0,
   };
 }
 
-/** How many units, from the first, have every AC passed by its test and by the evaluator on this code. */
-function unitsDone({ units }, spec, { tests, verdicts }) {
-  if (!tests || !verdicts || tests.gates.some((gate) => gate.code !== 0) || verdicts.faults.length) return 0;
-  const failed = new Set([tests, verdicts].flatMap((record) => record.acs.filter((ac) => failures({ kind: record.kind, gates: [], faults: [], acs: [ac] }).length).map((ac) => ac.id)));
-  const open = units.findIndex((unit) => spec.acs.some((ac) => ac.unit === unit && failed.has(ac.id)));
-  return open === -1 ? units.length : open;
-}
-
-function nodeOf({ node, branch, head, pull }, { state, next_action = null, need_human = false, reasons = [], decision = null, round = null, done = 0 }) {
-  const isActive = !['merged', 'waiting', 'eligible'].includes(state);
+function nodeOf({ node, branch, head, pull }, { state, next_action = null, need_human = false, reasons = [], decision = null, round = null, unit = null, done = 0 }) {
   return {
     id: node.id,
     phase: node.phase,
@@ -102,7 +99,7 @@ function nodeOf({ node, branch, head, pull }, { state, next_action = null, need_
     priority: node.priority,
     merge_policy: node.merge_policy,
     state,
-    current_unit: isActive ? node.units[done] ?? null : null,
+    current_unit: unit,
     completed_units: done,
     total_units: node.units.length,
     round,

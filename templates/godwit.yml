@@ -2,11 +2,15 @@
 # A feature's branch may not change this file.
 name: godwit
 
-on: pull_request
+on:
+  pull_request:
+  # what lands on the base is checked too, so that a fault there is not put down to the next feature
+  push:
+    branches: [main] # the Base of architecture.md
 
 # only the newest commit's result counts
 concurrency:
-  group: godwit-${{ github.event.pull_request.number }}
+  group: godwit-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -38,8 +42,8 @@ jobs:
         run: npx --yes github:ahmetatar/godwit#v0.4.0 check --head "$HEAD" --branch "$BRANCH" --part "$PART" --wait 300
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          BRANCH: ${{ github.head_ref }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
 
   # the one required check: every part passed

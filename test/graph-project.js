@@ -88,7 +88,7 @@ function approve(p) {
 
 function withShortcuts(p) {
   const { nodes } = example();
-  const verdicts = (id, value = 'pass') => nodes[id].units.map((_, i) => ({ id: `AC-0${i + 1}`, verdict: value, reason: 'Seen.', commit: 'x' }));
+  const verdicts = (id) => nodes[id].units.map((_, i) => ({ id: `AC-0${i + 1}`, verdict: 'pass', reason: 'Seen.', commit: 'x' }));
   return Object.assign(p, {
     /** The JSON of godwit graph. */
     graph(...args) {
@@ -99,22 +99,40 @@ function withShortcuts(p) {
     /** `id: state` of every node, in the graph's order. */
     states: () => p.graph().nodes.map((n) => `${n.id}: ${n.state}`),
     eligible: () => p.graph('--eligible').nodes.map((n) => n.id),
-    /** Puts the evidence of a merged implementation on main, without building it. */
+    /** Puts merged implementations on main, with their evidence, without building them on a branch. */
     land(...landed) {
       p.git('switch', '-q', 'main');
+      p.write('product.txt', [...new Set([...p.lines(), ...landed.flatMap((id) => nodes[id].units.map((unit) => `${id}-${unit}`))])].map((l) => `${l}\n`).join(''));
       for (const id of landed) {
-        const record = { kind: 'verdicts', commit: 'x', lock: hash(p.read(`docs/features/${id}/lock.json`)), acs: verdicts(id), faults: [], notes: [] };
+        const record = { kind: 'verdicts', commit: 'x', lock: hash(p.read(`docs/features/${id}/lock.json`)), units: nodes[id].units, acs: verdicts(id), faults: [], notes: [] };
         p.write(`docs/features/${id}/evidence/002-verdicts-x.json`, JSON.stringify(record));
       }
       p.commit('Merge');
       p.git('push', '-q', 'origin', 'main');
     },
-    /** Starts the feature's branch and pushes the lines of the first `n` units, and one that is of no use. */
-    build(id, n = nodes[id].units.length) {
+    /** Starts the feature's branch, with a line that is of no use to any unit, and pushes it. */
+    begin(id) {
       p.start(id);
-      p.product(...p.lines(), `${id}-draft`, ...nodes[id].units.slice(0, n).map((unit) => `${id}-${unit}`));
+      p.product(...p.lines(), `${id}-draft`);
       p.git('push', '-q', 'origin', `HEAD:refs/heads/feature/${id}`);
     },
-    judge: (id, ...failed) => p.godwit(['judge', id], { input: { verdicts: verdicts(id).map((v) => ({ ac: v.id, verdict: failed.includes(v.id) ? 'fail' : 'pass', reason: 'Seen.' })) } }),
+    /** Commits the line of the feature's n-th unit, as its builder does. */
+    unit: (id, n) => p.product(...p.lines(), `${id}-${nodes[id].units[n - 1]}`),
+    /** Judges the units up to the n-th: `failed` fail, the n-th passes and the ones before it are kept. */
+    judge(id, n, ...failed) {
+      const acs = verdicts(id).slice(0, n).map((v) => v.id);
+      const judged = acs.filter((ac, i) => i === n - 1 || failed.includes(ac));
+      return p.godwit(['judge', id], { input: {
+        verdicts: judged.map((ac) => ({ ac, verdict: failed.includes(ac) ? 'fail' : 'pass', reason: `Saw ${ac}.`, reach: 'It reads the new line.' })),
+        untouched: acs.filter((ac) => !judged.includes(ac)).map((ac) => ({ ac, why: 'It reads another line.' })),
+      } });
+    },
+    /** Builds and passes units from the first to the `to`-th, one after another. */
+    passUnits(id, to = nodes[id].units.length, from = 1) {
+      for (let n = from; n <= to; n += 1) {
+        p.unit(id, n);
+        for (const r of [p.godwit(['verify', id]), p.judge(id, n)]) if (r.code !== 0) throw new Error(r.all);
+      }
+    },
   });
 }

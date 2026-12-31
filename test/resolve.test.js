@@ -45,7 +45,7 @@ test('an implementation counts only for the approval it was made for', () => {
 
 test('a branch takes in shared work that was approved and built again', () => {
   p.land('settings', 'design-system');
-  p.build('contact');
+  p.begin('contact');
   assert.equal(node('contact').next_action, 'build');
   p.git('switch', '-q', 'main');
   p.godwit(['lock', 'settings']);
@@ -55,15 +55,30 @@ test('a branch takes in shared work that was approved and built again', () => {
   assert.match(node('contact').reasons[0], /what comes before it: settings$/);
 });
 
-test('an implementation whose last verdict failed does not count', () => {
+test('an implementation whose last verdict failed, or that lacks a unit, does not count', () => {
   p.land('settings', 'design-system');
   const dir = 'docs/features/settings/evidence';
-  const record = JSON.parse(p.read(`${dir}/002-verdicts-x.json`));
-  record.acs[1].verdict = 'fail';
-  p.write(`${dir}/003-verdicts-y.json`, JSON.stringify(record));
-  p.commit('Judge again');
-  p.git('push', '-q', 'origin', 'main');
-  assert.deepEqual(p.eligible(), ['settings']);
+  const whole = p.read(`${dir}/002-verdicts-x.json`);
+  const last = (change) => {
+    const record = JSON.parse(whole);
+    change(record);
+    p.write(`${dir}/003-verdicts-y.json`, JSON.stringify(record));
+    p.commit('Judge again');
+    p.git('push', '-q', 'origin', 'main');
+    return p.eligible();
+  };
+  assert.deepEqual(last((r) => { r.acs[1].verdict = 'fail'; }), ['settings']);
+  assert.deepEqual(last((r) => { r.units = ['language']; r.acs.pop(); }), ['settings']);
+  assert.deepEqual(last(() => {}), ['authentication', 'public-catalog', 'contact']);
+});
+
+test('while the base fails its own check nothing can start', () => {
+  p.ci('failure');
+  const { nodes } = p.graph();
+  assert.deepEqual(nodes.filter((n) => n.can_start), []);
+  assert.match(nodes[0].reasons[0], /^godwit check fails on origin\/main itself \(\w{12}, https:\/\/ci\/godwit check\)$/);
+  p.ci('success');
+  assert.deepEqual(p.eligible(), ['settings', 'design-system']);
 });
 
 test('views are cut from the whole graph, and print as text too', () => {
@@ -78,8 +93,8 @@ test('views are cut from the whole graph, and print as text too', () => {
 
 test('nothing is asked of GitHub for a merged feature, and pull requests are listed together', () => {
   p.land('settings', 'design-system', 'authentication');
-  p.build('contact');
-  p.build('public-catalog');
+  p.begin('contact');
+  p.begin('public-catalog');
   p.hub((h) => {
     h.calls = [];
     // more than one page of them, and a fork's with the name of a branch here
@@ -89,7 +104,11 @@ test('nothing is asked of GitHub for a merged feature, and pull requests are lis
   const prs = Object.fromEntries(p.graph().nodes.map((n) => [n.id, n.pr]));
   assert.equal(prs.contact, null);
   assert.equal(prs['public-catalog'], 'https://hub/pull/102');
-  assert.deepEqual(p.hub().calls, [1, 2].map((page) => `GET repos/acme/shop/pulls?state=open&per_page=100&page=${page}`));
+  const { calls } = p.hub();
+  assert.deepEqual(calls.filter((c) => c.includes('/pulls')), [1, 2].map((page) => `GET repos/acme/shop/pulls?state=open&per_page=100&page=${page}`));
+  // the base's own check, once for the two that are to be built
+  const base = p.git('rev-parse', 'origin/main');
+  assert.deepEqual(calls.filter((c) => !c.includes('/pulls')), ['check-runs', 'status'].map((what) => `GET repos/acme/shop/commits/${base}/${what}?per_page=100`));
 });
 
 test('a graph that is wrong, or cannot be read, permits nothing', () => {

@@ -10,7 +10,7 @@ import { judgedAcs } from './state.js';
  * or `why` it cannot. So neither judging everything again nor waving an AC through is the easy way out.
  * A fault blocks only when it cites a rule of the quality policy word for word.
  */
-export function verdictsFrom(project, spec, { lock, before, tests }, input) {
+export function verdictsFrom(project, spec, { lock, before, tests, due }, input) {
   const { commit } = tests; // the code the tests passed on is the code judged
   const { verdicts, untouched = [], faults = [], notes = [] } = parse(input);
   const ids = judgedAcs(spec);
@@ -33,7 +33,7 @@ export function verdictsFrom(project, spec, { lock, before, tests }, input) {
     if (v) return { id, verdict: v.verdict, reason: v.reason, ...(must.includes(id) ? {} : { reach: v.reach }), commit };
     return { ...before.acs.find((x) => x.id === id), untouched: untouched.find((u) => u.ac === id).why };
   });
-  return { kind: 'verdicts', commit, lock: lock.hash, acs, faults, notes };
+  return { kind: 'verdicts', commit, lock: lock.hash, units: due, acs, faults, notes };
 }
 
 const plain = (text) => text.replace(/\s+/g, ' ').trim();

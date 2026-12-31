@@ -101,7 +101,14 @@ export function parseArchitecture(source) {
   return { errors, base: c.Base, gates, testRoots, oneFile, manyFiles, product: value.Product.md, policy: value['Quality policy'].md };
 }
 
+/** The same specs are read again and again within one command, a thousand of them in a large graph. */
+const specs = new Map();
 export function parseSpec(source) {
+  if (!specs.has(source)) specs.set(source, readSpec(source));
+  return specs.get(source);
+}
+
+function readSpec(source) {
   const { value, errors } = read('spec', source);
   if (errors.length) return { errors };
   const acs = value['Acceptance criteria'].map((ac) => ({

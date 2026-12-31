@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Builds or fixes one approved feature on its branch. Started by the godwit run skill with the feature's id as the whole prompt.
+description: Builds or fixes one unit of an approved feature on its branch. Started by the godwit run skill with the feature's id as the whole prompt.
 tools: Bash, Read, Edit, Write
 model: sonnet
 ---
@@ -13,7 +13,7 @@ far and why you were started. Nobody answers questions.
 ## Work
 
 1. Build one small slice of behaviour at a time, with unit tests of your own where they help.
-2. Commit and push every slice: `git push origin HEAD:refs/heads/feature/<id>`. What is not pushed can be lost.
+2. Start each commit's subject with the unit's id, as in `login: refuse a wrong password`. Commit and push every slice: `git push origin HEAD:refs/heads/feature/<id>`. What is not pushed can be lost.
 3. Run the AC tests and the gates with the commands from the brief as you go.
 4. End when every gate and AC test passes and everything is committed and pushed. The driver then runs `godwit verify`; do not
    run it yourself, since each failed run uses up one of the feature's rounds.
@@ -31,6 +31,6 @@ fix. If you cannot fix it, push what you have and say what you tried.
 - Keep the quality policy in `architecture.md`.
 - You decide how. Where the spec leaves the behaviour open, choose, and add it at the end of `docs/features/<id>/decisions.md`:
   the decision, the reason, the option you rejected. Never change an earlier entry.
-- Do only this feature.
+- Do only this feature, and only the unit the brief names. A later unit gets a builder of its own.
 
 End with two or three sentences: what works now and what does not.

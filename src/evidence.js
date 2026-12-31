@@ -6,9 +6,9 @@ import { FEATURES, branchOf, paths } from './project.js';
 
 /**
  * evidence/NNN-<kind>-<commit>.json, one file per result, failed ones too; never changed afterwards.
- *   tests     { kind, commit, lock, at, gates: [{ command, code, output }], acs: [{ id, runs: [{ command, code, output }] }] }
- *   verdicts  { kind, commit, lock, at, acs: [{ id, verdict, reason, commit }], faults: [{ rule, what }], notes: [] }
- * `lock` is the hash of the lock.json it was made for. Whether it passed is computed, not stored.
+ *   tests     { kind, commit, lock, units, at, gates: [{ command, code, output }], acs: [{ id, runs: [{ command, code, output }] }] }
+ *   verdicts  { kind, commit, lock, units, at, acs: [{ id, verdict, reason, commit }], faults: [{ rule, what }], notes: [] }
+ * `lock` is the hash of the lock.json it was made for, `units` the units whose ACs were due. Whether it passed is computed, not stored.
  */
 
 /** The feature's results in a commit, oldest first; a file that is not one of them is left out. */

@@ -10,14 +10,13 @@ const node = (id) => p.graph('--feature', id).nodes[0];
 
 test('a green pull request of shared work opens nothing, nor does a branch made too early', () => {
   p.land('design-system');
-  p.build('settings');
-  p.godwit(['verify', 'settings']);
-  assert.equal(p.judge('settings').code, 0);
+  p.begin('settings');
+  p.passUnits('settings');
   assert.equal(node('settings').next_action, 'open_pr');
   p.godwit(['pr', 'settings']);
   assert.equal(node('settings').state, 'waiting_for_ci');
   p.ci('success');
-  p.build('contact');
+  p.begin('contact');
 
   const settings = node('settings');
   assert.deepEqual([settings.state, settings.next_action, settings.need_human], ['awaiting_review', 'review', true]);
@@ -29,33 +28,37 @@ test('a green pull request of shared work opens nothing, nor does a branch made 
   assert.deepEqual(contact.reasons, ['shared work comes first, and these are not merged: settings']);
 });
 
-test('a node follows its branch from the build to a fix, whatever branch is checked out', () => {
+test('a node follows its branch from unit to unit, whatever branch is checked out', () => {
   p.land('settings', 'design-system');
-  p.build('authentication', 2);
+  p.begin('authentication');
   const at = () => {
     p.git('switch', '-q', 'main');
-    const { state, next_action, round, completed_units, current_unit, need_human } = node('authentication');
+    const { state, next_action, round, completed_units, current_unit } = node('authentication');
     p.git('switch', '-q', 'feature/authentication');
-    return [state, next_action, round, completed_units, current_unit, need_human];
+    return [state, next_action, round, completed_units, current_unit];
   };
-  assert.deepEqual(at(), ['building', 'build', 1, 0, 'registration', false]);
-  p.godwit(['verify', 'authentication']); // the third unit is not there
-  assert.deepEqual(at(), ['building', 'fix', 2, 0, 'registration', false]);
-  p.product(...p.lines(), 'authentication-forgot-password');
+  assert.deepEqual(at(), ['building', 'build', 1, 0, 'registration']);
   p.godwit(['verify', 'authentication']);
-  assert.deepEqual(at(), ['building', 'evaluate', 2, 0, 'registration', false]);
-  p.judge('authentication', 'AC-02');
-  assert.deepEqual(at(), ['building', 'fix', 3, 1, 'login', false]);
-  // the others can start meanwhile, and what was not pushed is not seen
+  assert.deepEqual(at(), ['building', 'fix', 2, 0, 'registration']);
+  p.unit('authentication', 1);
+  p.godwit(['verify', 'authentication']);
+  assert.deepEqual(at(), ['building', 'evaluate', 2, 0, 'registration']);
+  p.judge('authentication', 1);
+  assert.deepEqual(at(), ['building', 'build', 2, 1, 'login']);
+  p.unit('authentication', 2);
+  p.godwit(['verify', 'authentication']);
+  p.judge('authentication', 2, 'AC-02');
+  assert.deepEqual(at(), ['building', 'fix', 3, 1, 'login']);
+  // the others can start meanwhile
   assert.deepEqual(p.eligible(), ['public-catalog', 'contact']);
   const shown = node('authentication');
-  assert.deepEqual(shown.evidence.map((e) => e.failures.length > 0), [true, false, true]);
+  assert.deepEqual(shown.evidence.map((e) => e.failures.length > 0), [true, false, false, false, true]);
   assert.deepEqual(shown.units[1], { id: 'login', acs: ['AC-02'] });
 });
 
 test('a feature that used up its rounds is blocked, and the others go on', () => {
   p.land('settings', 'design-system');
-  p.build('contact', 0);
+  p.begin('contact');
   for (let round = 1; round <= 5; round += 1) p.godwit(['verify', 'contact']);
   assert.equal(p.graph('--blocked').nodes[0].next_action, 'open_pr');
   p.godwit(['pr', 'contact']);
