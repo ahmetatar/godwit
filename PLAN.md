@@ -90,6 +90,11 @@ AC tests and stand-ins. The CLI writes the locks. A first planning pull request 
 graph. Its description indexes the specs by phase, calls out common contracts and human checks, and lists every
 request for automatic merge authority.
 
+The planning skill decides each merge policy and writes its reason: `auto`, unless the feature decides who gets in,
+moves money, can lose data for good, acts outside the product, has an AC for a person or holds the product's central
+rule. The pull request shows where an unattended run will stop and what waits there, computed from the graph. The
+human reviews this and asks for changes.
+
 Keep that pull request open through refinement. The reviewer checks the whole product for contradictions. The human
 can answer questions, split a feature or change a contract over several days. Revise the graph and affected specs on
 the same branch, rerun the affected trials and review the result together. The human sees what changed since the
