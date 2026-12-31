@@ -1144,4 +1144,57 @@ What went wrong or was not expected:
   the driver each time.
 - After the document was put back, the code was the one judged before it went, so that older verdict held and no second
   evaluation ran. That is right, but `next` does not say so, and the driver told the human that an AC was not checked.
-- The evaluator found nothing in the two features built from nothing. What it is worth on real work is still open.
+- The evaluator found nothing in the two features built from nothing. What it was worth on real work is in step 3.
+
+## Step 3: what was measured so far
+
+Project: room-booking-api, an HTTP API on Node, TypeScript and SQLite. Six features in two phases, 43 ACs at approval.
+All runs on 2026-12-31 (UTC) in cloud sessions, with godwit 0.5. A human merged every pull request.
+
+| Proof | Result |
+|---|---|
+| Shared work | yes for the order: both shared pull requests opened, and the run stopped until both were merged. A regular feature with only one of them merged was tried in the automated tests only, and so was CI's refusal |
+| Shared dependencies | open: `depends_on` is not written yet |
+| One feature | in part: `bookings` ran by its own id, with three units on one branch and one pull request. A feature run by itself in the middle of a phase was not tried |
+| One phase | yes: one run prepared `authentication`, `room-search` and `announcements` one after another and left `bookings` alone. With the Mac off is still open |
+| Whole graph | open: `--graph` was not run |
+| Quality | in the automated tests only. The two combined checks of real pull requests passed |
+| Scale | open |
+
+Minutes from the record of the runs. The rest of each total is opening the pull request and changing branches.
+
+| Feature | ACs | Units | Builder | Evaluator | CI | Total | Failed rounds |
+|---|---|---|---|---|---|---|---|
+| `settings` | 6 | 2 | 1.6 | 2.5 | 0.9 | 7.5, with 2.2 for a question to the human | 0 |
+| `rooms` | 6 | 2 | 1.5 | 1.6 | 0.9 | 4.5 | 0 |
+| `rooms`, changed by the human | 7 | 2 | 0.9 | 1.2 | 1.4 | 3.7 | 0 |
+| `authentication` | 9 | 3 | 4.2 | 3.6 | 0.9 | 9.1 | 1 |
+| `room-search` | 6 | 2 | 2.3 | 3.2 | 1.3 | 7.2 | 1 |
+| `announcements` | 5 | 2 | 1.7 | 1.8 | 1.0 | 4.9 | 0 |
+| `bookings` | 11 | 3 | 4.4 | 5.8 | 1.0 | 11.5 | 1 |
+
+What the evaluator was worth: 3 of its 18 verdicts failed, each on code whose tests had all passed.
+
+- `authentication`: a password followed by U+0000 signed in too.
+- `bookings`: a malformed start time was answered with 500, not 400.
+- `room-search`: the filters were ignored after 1,000 other parameters. Right, but of little use.
+
+It judged again only what a new unit could touch: 3 of 9 ACs in the last unit of `authentication`, 3 of 11 in that of
+`bookings`.
+
+Merge decisions in observation mode: none of the six would have merged by itself. Four were `auto`, and what held each of
+them back at first was only that the agent had chosen where the spec was open. The human merged five as they were and had
+one changed: `rooms`, whose spec took `ŞİŞLİ` and `şişli` for two names. The evaluator had said so in a note.
+
+Not measured: tokens, which the sessions did not show, and compactions.
+
+What went wrong or was not expected:
+
+- The cloud session asked before it pushed to other branches than its own. The run skill answers that since 0.5.2, and
+  the run of `bookings` did not ask.
+- After one merge the other ready pull requests were behind the base, and `next` still called them ready. Fixed in 0.5.2.
+- The builder wrote its choices in another form each time. They have one form since 0.5.3.
+- The specs named their units only in each AC. New specs list them since 0.5.3.
+- Three features each chose to refuse text with half of a surrogate pair. Such a rule belongs in `architecture.md`.
+- SIGTERM to `npm start`, the stop `architecture.md` describes, leaves the server running. It belongs to no feature, and
+  is kept to try `/godwit:fix` on.
