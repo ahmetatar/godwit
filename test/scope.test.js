@@ -143,6 +143,23 @@ test('the time of a phase is one for all its runs; starting again gives no more,
   assert.match(p.godwit(['next', 'contact']).out, /out-of-time\n- its 1 minutes are used up/); // less is allowed at once
 });
 
+test('a run brings a ready pull request up to date before new work; without time the human is told to', () => {
+  p.land('settings');
+  started('mvp');
+  assert.deepEqual(drive('mvp').worked, ['design-system']);
+  onMain(() => p.write('other.txt', 'x\n'));
+  assert.equal(p.graph('--feature', 'design-system').nodes[0].next_action, 'merge_base');
+  p.git('switch', '-q', 'main');
+  assert.equal(p.turn('mvp'), 'design-system: elsewhere 1');
+  const { worked, code, out } = drive('mvp');
+  assert.deepEqual([worked, code], [['design-system'], 2]);
+  assert.match(out, /- ready for review: design-system\n/);
+
+  onMain(() => p.write('other.txt', 'y\n'));
+  for (let i = 0; i < 4; i += 1) p.log(1000 - i * 60, { run: 'old', do: 'step', feature: 'settings', phase: 'mvp', change: false });
+  assert.match(p.godwit(['next', 'mvp']).out, /- design-system: the 240 minutes of phase mvp are used up\n[\s\S]*Update the branch of https:\/\/hub\/pull\/1, and merge it once its checks pass \(design-system\)\n/);
+});
+
 test('a change of a merged feature has a time of its own', () => {
   p.land('settings', 'design-system', 'contact');
   for (let i = 0; i < 4; i += 1) p.log(1000 - i * 60, { run: 'old', do: 'step', feature: 'contact', phase: 'mvp', change: false });

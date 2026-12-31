@@ -69,6 +69,30 @@ test('a failure in CI that comes from the base stops for the human, and once tha
   assert.equal(p.status(), 'ci-failed 1');
 });
 
+test('a pull request that passed is brought up to date when the base moves, and is not judged again', () => {
+  p.start();
+  p.pass();
+  p.godwit(['pr', 'orders']);
+  p.ci('success');
+  assert.equal(p.status(), 'done 0');
+  const evidence = p.evidence();
+  onMain('failure', () => p.write('other.txt', 'x\n'));
+  assert.equal(p.status(), 'base-broken 2'); // a broken base is not taken in
+  onMain('success', () => p.write('other.txt', 'y\n'));
+  assert.equal(p.status(), 'outdated 1');
+  assert.match(p.godwit(['brief', 'change', 'orders']).out, /git merge --no-edit origin\/main/); // a change starts from the new base too
+  const { out } = p.next('orders');
+  assert.match(out, /- origin\/main has moved since the pull request was checked\n/);
+  p.git(...out.match(/1\. git (.*)/)[1].split(' '));
+  assert.equal(p.status(), 'unpushed 1');
+  p.git('push', '-q', 'origin', 'HEAD');
+  assert.equal(p.status(), 'waiting-for-ci 1');
+  p.ci('success');
+  assert.equal(p.status(), 'done 0');
+  assert.deepEqual(p.evidence(), evidence);
+  assert.equal(p.hub().pulls.length, 1);
+});
+
 test('a merge that stopped at a conflict goes to the builder, not into a commit', () => {
   p.start();
   p.product('orders-find');

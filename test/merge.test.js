@@ -41,7 +41,9 @@ test('a pull request says whether it would merge by itself, and every reason aga
   assert.match(against((h) => { h.pulls[0].mergeable = null; }), /^- GitHub would not merge it/);
   assert.equal(against((h) => { h.pulls[0].base = 'release'; }), '- the pull request goes to release, not main');
   p.onMain(() => p.regraph((g) => { g.nodes[AUTO].merge_policy = 'manual'; }));
-  assert.equal(against(() => {}), '- its merge policy is manual\n- origin/main has moved since its checks ran');
+  assert.equal(p.turn(AUTO), `${AUTO}: outdated 1`);
+  p.drive(AUTO);
+  assert.equal(against(() => {}), '- its merge policy is manual');
 });
 
 test('what the agent chose and a policy given later speak against it', () => {
@@ -79,6 +81,7 @@ test('pull requests that are ready are tried together once, and a clash is the h
   assert.match(p.together.out, /public-catalog, contact: failed\n- contact conflicts with public-catalog: product\.txt\n/);
   assert.equal(code, 2);
   assert.match(out, /^mvp: needs-you\n[\s\S]*- tried together: public-catalog, contact: failed\n- contact conflicts with public-catalog: product\.txt\n[\s\S]*1\. public-catalog, contact do not fit together\. Merge those that do/);
+  assert.match(out, /- merging one of them leaves the others behind origin\/main: \/godwit:run mvp brings them up to date\n/);
   assert.match(body(0), /No\. A human merges it\.\n\n- it fails together with contact\n\n/);
   assert.match(body(1), /- its merge policy is manual\n- it fails together with public-catalog\n/);
   assert.equal(p.git('worktree', 'list'), before.replace(/\w+ \[main\]/, `${p.git('rev-parse', '--short', 'HEAD')} [feature/contact]`));
@@ -87,5 +90,8 @@ test('pull requests that are ready are tried together once, and a clash is the h
   assert.equal(p.turn('mvp'), 'mvp: needs-you 2'); // not tried again
 
   p.onMain(() => p.write('other.txt', 'x\n'));
-  assert.equal(p.turn('mvp'), 'mvp: together 1'); // that result was for the older base
+  assert.equal(p.turn('mvp'), 'contact: outdated 1');
+  assert.deepEqual(p.drive('mvp').worked.sort(), ['contact', AUTO]);
+  const again = p.runs().filter((e) => e.do === 'together'); // the first result was for the older base
+  assert.deepEqual([again.length, again.at(-1).base], [2, p.git('rev-parse', 'origin/main')]);
 });

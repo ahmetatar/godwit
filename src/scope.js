@@ -78,7 +78,9 @@ function stepOf(project, run, pinned, log, id) {
   }
   const why = timeUp(project, order, pinned, log, id);
   if (!why) return step;
-  return unsaved(project, id) ?? human('out-of-time', [why], [`Raise budget_minutes in the graph and merge that, then ${again(run.selector)}`]);
+  // it passed, and only the base moved on: no reason to wait for more time
+  const byHand = step.state === 'outdated' && step.pull ? [`Update the branch of ${step.pull.url}, and merge it once its checks pass (${id})`] : [];
+  return unsaved(project, id) ?? human('out-of-time', [why], [...byHand, `Raise budget_minutes in the graph and merge that, then ${again(run.selector)}`]);
 }
 
 /** Work that only this computer has is pushed before a run stops for its time. */
@@ -121,6 +123,7 @@ function stepAmong(project, run, pinned, log) {
   const reasons = [
     ...(merged.length ? [`merged: ${merged.join(', ')}`] : []),
     ...(reviews.length ? [`ready for review: ${reviews.map((r) => r.id).join(', ')}`] : []),
+    ...(reviews.length > 1 ? [`merging one of them leaves the others behind ${project.baseRef}: /godwit:run ${run.selector} brings them up to date`] : []),
     ...tried.flatMap((t) => [`tried together: ${Object.keys(t.heads).join(', ')}: ${t.result}`, ...t.problems, ...t.notes]),
     ...due.map((g) => `not tried together, for want of time: ${Object.keys(g.heads).join(', ')}`),
     ...held.flatMap((h) => h.reasons.map((r) => `${h.id}: ${r}`)),

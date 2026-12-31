@@ -137,8 +137,12 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
   }
   if (pull.draft || !pull.body.includes(markerOf('passed', local)) || readAt(root, ref, paths(id).decisions) !== null) return showIt();
   if (pull.mergeable === false) return agent('conflict', [`the branch conflicts with ${baseRef}`], build, { local, pull });
-  // that result was for an older base, which may have been at fault
-  if (failed.length && !isAncestor(root, baseRef, ref)) return agent('outdated', [...reasons, `${baseRef} has moved since`], [`git merge --no-edit ${baseRef}`], { local, pull });
+  // a result counts for the base it was made on: a failure may have been the old one's fault, and a pass says nothing of the new one
+  if (!isAncestor(root, baseRef, ref)) {
+    const reason = whyBroken();
+    if (reason) return baseFails(reason, { pull });
+    return agent('outdated', [...reasons, `${baseRef} has moved since the pull request was checked`], [`git merge --no-edit ${baseRef}`], { local, pull });
+  }
   if (failed.length) return agent('ci-failed', reasons, build, { local, pull, failed });
   const running = checks.filter((c) => c.state === 'running').map((c) => c.name);
   if (running.length) {
