@@ -788,7 +788,8 @@ Never infer a new authorization from a restart.
 
 Setup writes the project policy as Markdown. The CLI reads it against a schema with
 [typed-markdown](https://github.com/ahmetatar/typed-markdown). Misspelt fields are errors with line numbers.
-The project states its layers, gates, test roots, commands for one or many test files, how to exercise the product
+The project states its stack: one choice per job, and what is never added. The builder keeps to it, and the evaluator
+can cite it. The project states its layers, gates, test roots, commands for one or many test files, how to exercise the product
 and which checks require a person. Name where ordinary regression tests can be added outside locked AC roots and
 which gate runs them. A rule a tool can check is a gate. The evaluator can block only on a cited rule.
 

@@ -9,6 +9,10 @@ const FAKE_GH = fileURLToPath(new URL('./fake-gh.mjs', import.meta.url));
 
 export const ARCHITECTURE = `# Architecture
 
+## Stack
+
+- **Data:** one text file, never a database.
+
 ## Checks
 
 - **Base:** \`main\`

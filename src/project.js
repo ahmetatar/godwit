@@ -34,7 +34,7 @@ export function findRoot(cwd) {
   return below.length === 1 ? below[0] : null;
 }
 
-/** The project around `cwd`: { root, base, baseRef, prepare, gates, testRoots, oneFile, manyFiles, product, policy }. */
+/** The project around `cwd`: { root, base, baseRef, prepare, gates, testRoots, oneFile, manyFiles, stack, product, policy }. */
 export function openProject(cwd) {
   const root = findRoot(cwd);
   if (!root) throw new GodwitError(`No ${ARCHITECTURE} here: this is not a repository set up for godwit.`, EXIT.HUMAN);

@@ -8,7 +8,7 @@ import { judgedAcs } from './state.js';
  * Every AC is judged, or passed before and is untouched by the diff since; an untouched one keeps its verdict and the
  * commit that was made on. For an AC that may be kept, both answers need their reason: `reach`, how the diff can touch it,
  * or `why` it cannot. So neither judging everything again nor waving an AC through is the easy way out.
- * A fault blocks only when it cites a rule of the quality policy word for word.
+ * A fault blocks only when it cites the stack or a rule of the quality policy word for word.
  */
 export function verdictsFrom(project, spec, { lock, before, tests, due }, input) {
   const { commit } = tests; // the code the tests passed on is the code judged
@@ -17,14 +17,14 @@ export function verdictsFrom(project, spec, { lock, before, tests, due }, input)
   const must = mustJudge(before, spec.acs.filter((ac) => ids.includes(ac.id)));
   const kept = untouched.map((u) => u.ac);
   const all = [...verdicts.map((v) => v.ac), ...kept];
-  const policy = plain(project.policy);
+  const rules = [project.stack, project.policy].map(plain);
   const problems = [
     ...[...new Set(all)].filter((ac) => !ids.includes(ac)).map((ac) => `${ac} is not an AC you judge`),
     ...[...new Set(all.filter((ac, i) => all.indexOf(ac) !== i))].map((ac) => `${ac} is there more than once`),
     ...ids.filter((ac) => !all.includes(ac)).map((ac) => `${ac} is missing`),
     ...kept.filter((ac) => must.includes(ac)).map((ac) => `${ac} has no passing verdict to keep, or no test that would notice a mistake: judge it`),
     ...verdicts.filter((v) => ids.includes(v.ac) && !must.includes(v.ac) && !isText(v.reach)).map((v) => `${v.ac} passed before: say in "reach" how the diff can touch it, or list it as untouched with the reason why it cannot`),
-    ...faults.filter((f) => !plain(f.rule) || !policy.includes(plain(f.rule))).map((f) => `"${f.rule}" is not in the quality policy word for word: cite a rule, or make it a note`),
+    ...faults.filter((f) => !plain(f.rule) || !rules.some((text) => text.includes(plain(f.rule)))).map((f) => `"${f.rule}" is not in the stack or the quality policy word for word: cite a rule, or make it a note`),
   ];
   if (problems.length) throw new GodwitError(`Nothing recorded:\n${bullets(problems).join('\n')}`);
 

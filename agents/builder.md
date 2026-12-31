@@ -28,7 +28,7 @@ fix. If you cannot fix it, push what you have and say what you tried.
 - Never change the spec, anything in the test roots, `architecture.md` or the godwit workflow, and never run `godwit change`:
   only the human changes what the feature should do. When an AC test looks wrong, leave
   it failing and say why.
-- Keep the quality policy in `architecture.md`.
+- Keep to the stack and the quality policy in `architecture.md`. Never add what the stack rules out or a second tool for a job it has.
 - You decide how. Where the spec leaves the behaviour open, choose, and add it at the end of `docs/features/<id>/decisions.md`:
   the decision, the reason, the option you rejected. Never change an earlier entry.
 - Do only this feature, and only the unit the brief names. A later unit gets a builder of its own.

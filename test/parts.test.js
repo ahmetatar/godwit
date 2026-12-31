@@ -16,8 +16,9 @@ test('architecture.md gives the base, the gates in order, the roots and the poli
   assert.deepEqual([a.errors, a.base, a.gates, a.testRoots, a.oneFile], [[], 'main', ['make', 'sh lint.sh'], ['test/acceptance', 'test/helpers'], 'sh {path}']);
 });
 
-test('architecture.md with a misspelt field, no gate or no place for the test file is refused', () => {
-  assert.match(parseArchitecture(ARCHITECTURE.replace('Lint', 'Lnt')).errors[0], /^6:\d+ .*Lnt/);
+test('architecture.md with a misspelt field, no stack, no gate or no place for the test file is refused', () => {
+  assert.match(parseArchitecture(ARCHITECTURE.replace('Lint', 'Lnt')).errors[0], /^10:\d+ .*Lnt/);
+  assert.match(parseArchitecture(ARCHITECTURE.replace(/## Stack[^#]*/, '')).errors[0], /Stack/);
   assert.match(parseArchitecture(ARCHITECTURE.replace('- **Lint:** `sh lint.sh`\n', '')).errors[0], /at least one of Build/);
   assert.match(parseArchitecture(ARCHITECTURE.replace('{path}', 'all')).errors[0], /One test file must hold/);
   const many = (command) => parseArchitecture(ARCHITECTURE.replace('`sh {path}`', `\`sh {path}\`\n- **Many test files:** \`${command}\``));

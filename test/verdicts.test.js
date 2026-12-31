@@ -121,13 +121,25 @@ test('verdicts that leave out, repeat or invent an AC are not recorded', () => {
   assert.equal(p.evidence().length, 1);
 });
 
-test('a fault blocks only when it cites a rule of the quality policy', () => {
+const STACK = /## Stack\n\n- \*\*Data:\*\* one text file, never a database\./;
+
+test('a fault blocks only when it cites the stack or a rule of the quality policy, which both agents are given', () => {
   p.start();
+  assert.match(p.godwit(['brief', 'builder', 'orders']).out, STACK);
   p.product('orders-find', 'orders-list');
   p.godwit(['verify', 'orders']);
   const judge = (rule) => p.godwit(['judge', 'orders'], { input: { ...passAll, faults: [{ rule, what: 'Line 1 shouts.' }] } });
-  assert.match(judge('Names are short.').err, /not in the quality policy/);
+  assert.match(p.godwit(['brief', 'evaluator', 'orders']).out, STACK);
+  assert.match(judge('Names are short.').err, /not in the stack or the quality policy/);
   assert.equal(p.status(), 'unjudged 1');
   assert.equal(judge('Every line of product.txt is lower case.').code, 1);
   assert.match(p.godwit(['status', 'orders']).out, /failing\n- Line 1 shouts\./);
+});
+
+test('a fault may cite the stack', () => {
+  p.start();
+  p.product('orders-find', 'orders-list');
+  p.godwit(['verify', 'orders']);
+  assert.equal(p.godwit(['judge', 'orders'], { input: { ...passAll, faults: [{ rule: 'one text file, never a database', what: 'It opens SQLite.' }] } }).code, 1);
+  assert.match(p.godwit(['status', 'orders']).out, /failing\n- It opens SQLite\./);
 });
