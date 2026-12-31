@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { makeProject, passAgain, passAll, untouched, verdict } from './helpers.js';
+import { choices, makeProject, passAgain, passAll, untouched, verdict } from './helpers.js';
 
 let p;
 beforeEach(() => { p = makeProject({ approved: true }); });
@@ -30,7 +30,7 @@ test('code that changes after the verdict has to pass again', () => {
 test('notes in decisions.md change no verdict, and the pull request shows them', () => {
   p.start();
   p.pass();
-  p.write('docs/features/orders/decisions.md', '# Decisions\n\n- Sorted by date, since the spec names no order.\n');
+  p.write('docs/features/orders/decisions.md', choices('Sorted by date'));
   p.commit();
   assert.equal(p.status(), 'unpushed 1');
   p.git('push', '-q', 'origin', 'HEAD:refs/heads/feature/orders');
@@ -39,10 +39,32 @@ test('notes in decisions.md change no verdict, and the pull request shows them',
   assert.match(p.hub().pulls[0].body, /Sorted by date/);
 });
 
-test('decisions.md is taken out when the pull request shows it, and what a later fix adds joins the text', () => {
+test('choices that are not in their form go back to the builder before anyone judges, and cost no round', () => {
   const file = 'docs/features/orders/decisions.md';
   p.start();
   p.write(file, '# Decisions\n\n- Sorted by date.\n');
+  p.product('orders-find', 'orders-list');
+  p.godwit(['verify', 'orders']);
+  assert.equal(p.status(), 'decisions 1');
+  assert.match(p.next('orders').out, /- docs\/features\/orders\/decisions\.md:3:1 [\s\S]*1\. Start the godwit:builder agent/);
+  const brief = p.godwit(['brief', 'builder', 'orders']);
+  assert.equal(brief.code, 0, brief.all);
+  assert.match(brief.out, /The code is right\.[\s\S]*\*\*Rejected:\*\*/);
+  assert.equal(p.godwit(['brief', 'evaluator', 'orders']).code, 1);
+
+  p.write(file, choices('Sorted by date'));
+  p.commit();
+  assert.equal(p.status(), 'unjudged 1'); // the tests' result still holds
+  p.godwit(['judge', 'orders'], { input: passAll });
+  p.git('push', '-q', 'origin', 'HEAD:refs/heads/feature/orders');
+  p.godwit(['pr', 'orders']);
+  assert.match(p.hub().pulls[0].body, /### Sorted by date\n[\s\S]*Failed rounds on the way: 0\./);
+});
+
+test('decisions.md is taken out when the pull request shows it, and what a later fix adds joins the text', () => {
+  const file = 'docs/features/orders/decisions.md';
+  p.start();
+  p.write(file, choices('Sorted by date'));
   p.pass();
   p.godwit(['pr', 'orders']);
   assert.equal(p.git('ls-tree', '--name-only', 'origin/feature/orders', '--', file), '');
@@ -50,12 +72,12 @@ test('decisions.md is taken out when the pull request shows it, and what a later
   p.ci('failure');
   assert.equal(p.status(), 'ci-failed 1');
 
-  p.write(file, '# Decisions\n\n- Pages of 20.\n');
+  p.write(file, choices('Pages of 20'));
   p.product('orders-find', 'orders-list', 'fix');
   p.godwit(['verify', 'orders']);
   p.godwit(['judge', 'orders'], { input: passAgain });
   p.godwit(['pr', 'orders']);
-  assert.match(p.hub().pulls[0].body, /left it open\n\n- Sorted by date\.\n- Pages of 20\.\n\n/);
+  assert.match(p.hub().pulls[0].body, /left it open\n\n### Sorted by date\n\n- \*\*Decision:\*\* [\s\S]*\n\n### Pages of 20\n\n- \*\*Decision:\*\* /);
   p.ci('success');
   assert.equal(p.status(), 'done 0');
   p.merge();

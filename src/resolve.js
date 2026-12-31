@@ -17,6 +17,7 @@ const STEPS = {
   broken: ['building', 'restore'],
   unbuilt: ['building', 'build'],
   failing: ['building', 'fix'],
+  decisions: ['building', 'fix'],
   unjudged: ['building', 'evaluate'],
   passed: ['building', 'open_pr'],
   'ci-failed': ['building', 'fix'],

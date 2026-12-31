@@ -1,4 +1,5 @@
 import { bullets, short } from './core.js';
+import { formatCard } from './docs.js';
 import { failures } from './evidence.js';
 import { forkPoint, git, isAncestor, lastRemoving } from './git.js';
 import { failureLog, slugOf } from './github.js';
@@ -79,6 +80,7 @@ export function builderBrief(project, id, step) {
 function reasonFor(project, id, { state, reasons, local, failed }) {
   const fix = 'Fix the cause for every input it covers. A fault the evaluator found becomes a unit test first, then the fix.';
   if (state === 'conflict') return `${reasons.join('; ')}. Finish the merge, or start it with git merge ${project.baseRef}. Keep what both sides do, and commit.`;
+  if (state === 'decisions') return `The code is right. Only the form of ${paths(id).decisions} is not, and the human reads it on the pull request. Put every entry in its form, keep what each says, change nothing else, and commit and push it.\n\n${bullets(reasons).join('\n')}\n\n${formatCard('decisions')}`;
   if (state === 'ci-failed') {
     const slug = slugOf(project.root);
     return [`These checks passed here and failed in CI. ${fix}`, ...failed.map((c) => `### ${c.name}\n\n${failureLog(slug, c)}`)].join('\n\n');

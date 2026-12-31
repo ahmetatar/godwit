@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { makeProject, passAll, spec, untouched, verdict } from './helpers.js';
+import { choices, makeProject, passAll, spec, untouched, verdict } from './helpers.js';
 
 const SPEC = 'docs/features/orders/spec.md';
 const LIST = 'test/acceptance/orders/list.sh';
@@ -91,16 +91,16 @@ test('after a change the evaluator judges the ACs that changed, and may keep the
 });
 
 test('a change gives back the choices, and those it overrules are gone from the pull request', () => {
-  p.write(DECISIONS, '# Decisions\n\n- Sorted by date.\n- Pages of 20.\n');
+  p.write(DECISIONS, choices('Sorted by date', 'Pages of 20'));
   open();
   p.godwit(['brief', 'change', 'orders']);
-  assert.equal(p.read(DECISIONS), '# Decisions\n\n- Sorted by date.\n- Pages of 20.\n');
-  p.write(DECISIONS, '# Decisions\n\n- Pages of 20.\n');
+  assert.equal(p.read(DECISIONS), choices('Sorted by date', 'Pages of 20'));
+  p.write(DECISIONS, choices('Pages of 20'));
   p.write(SPEC, spec('orders').replaceAll('orders-list', 'by-amount'));
   p.write(LIST, '. ./test/helpers/has.sh\nhas by-amount\n');
   assert.equal(asked('Sort by amount.').code, 0);
   rebuild('by-amount');
-  assert.match(body(), /left it open\n\n- Pages of 20\.\n\n/);
+  assert.match(body(), /left it open\n\n### Pages of 20\n\n- \*\*Decision:\*\* Pages of 20\.\n/);
   assert.doesNotMatch(body(), /Sorted by date/);
   assert.equal(p.git('ls-tree', '--name-only', 'HEAD', '--', DECISIONS), '');
 });

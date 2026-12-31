@@ -4,6 +4,7 @@ import * as tmd from '../vendor/typed-markdown/typed-markdown.mjs';
  * The Markdown files godwit reads, each against a schema: what the schema does not explain is an error with its line.
  *   architecture  architecture.md
  *   spec          docs/features/<id>/spec.md
+ *   decisions     docs/features/<id>/decisions.md, what the builder chose where the spec left it open
  */
 
 const { doc, sections, section, heading, repeat, fields, token, oneOf, command, paths, text, prose, steps } = tmd;
@@ -77,6 +78,17 @@ export const SCHEMAS = {
       }), { min: 1 }),
     }),
   }),
+  decisions: doc({
+    title: text({ example: 'Decisions' }),
+    body: repeat(section({
+      heading: heading(2, { title: text({ example: 'Orders go by date' }) }),
+      fields: fields({
+        Decision: text({ example: 'the list has the newest order first.' }),
+        Reason: text({ example: 'the spec names no order, and a customer looks for the last one.' }),
+        Rejected: text({ example: 'the order of the ids, which says nothing to a customer.' }),
+      }),
+    }), { min: 1 }),
+  }),
 };
 
 const card = (kind) => tmd.card(SCHEMAS[kind], { name: kind });
@@ -102,6 +114,8 @@ export function parseArchitecture(source) {
   if (manyFiles && !manyFiles.includes('{paths}')) errors.push('Checks: Many test files must hold {paths}, where the test files go');
   return { errors, base: c.Base, prepare: c.Prepare ?? null, gates, testRoots, oneFile, manyFiles, stack: value.Stack.md, product: value.Product.md, policy: value['Quality policy'].md };
 }
+
+export const parseDecisions = (source) => ({ errors: read('decisions', source).errors });
 
 /** The same specs are read again and again within one command, a thousand of them in a large graph. */
 const specs = new Map();

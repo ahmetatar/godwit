@@ -251,6 +251,8 @@ function project(from) {
   return p;
 }
 
+/** decisions.md with these choices, in its form. */
+export const choices = (...titles) => `# Decisions\n\n${titles.map((t) => `## ${t}\n\n- **Decision:** ${t}.\n- **Reason:** the spec names none.\n- **Rejected:** the other way.\n`).join('\n')}`;
 export const verdict = (ac, value = 'pass', reason = `Saw ${ac}.`) => ({ ac, verdict: value, reason });
 export const passAll = { verdicts: ['AC-01', 'AC-02', 'AC-03'].map((ac) => verdict(ac)) };
 /** The same after a fix: each AC says how the diff can touch it. */

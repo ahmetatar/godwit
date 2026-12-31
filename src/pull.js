@@ -70,7 +70,8 @@ function unitsPart({ units = [], unit, passedOn }) {
 
 function decisions(project, id) {
   const text = decisionsAt(project, id);
-  return text ? [`## What the agent chose where the spec left it open\n\n${text}`] : [];
+  // each choice is a part of this section, not one beside it
+  return text ? [`## What the agent chose where the spec left it open\n\n${text.replace(/^## /gm, '### ')}`] : [];
 }
 
 /**
@@ -84,7 +85,7 @@ export function decisionsAt(project, id, ref = 'HEAD') {
   const texts = [...commitsRemoving(root, from, ref, path).map((sha) => `${sha}^`), ref]
     .map((at) => readAt(root, at, path)?.replace(/^# .*\n/, '').trim())
     .filter(Boolean);
-  return texts.filter((text, i) => !texts.slice(i + 1).some((later) => later.includes(text))).join('\n');
+  return texts.filter((text, i) => !texts.slice(i + 1).some((later) => later.includes(text))).join('\n\n');
 }
 
 /** decisions.md is for the human who merges: the pull request keeps it, the base never gets it. */

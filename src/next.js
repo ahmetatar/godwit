@@ -1,4 +1,5 @@
 import { EXIT, GodwitError, short } from './core.js';
+import { parseDecisions } from './docs.js';
 import { commitOf, commitsTouching, conflicted, currentBranch, dirtyPaths, fetchOrigin, forkPoint, git, isAncestor, readAt } from './git.js';
 import { CHECK, checksOn, openPull, requiredChecks, slugOf } from './github.js';
 import { follows, lockAt } from './lock.js';
@@ -118,6 +119,10 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
     if (reason) return baseFails(reason);
   }
   if (local.name === 'unbuilt' || local.name === 'failing') return agent(local.name, local.reasons, build, { local });
+  const { decisions } = paths(id);
+  const chosen = readAt(root, ref, decisions);
+  const misshapen = chosen === null ? [] : parseDecisions(chosen).errors;
+  if (misshapen.length) return agent('decisions', misshapen.map((e) => `${decisions}:${e}`), build.slice(0, 1), { local });
   if (local.name === 'unjudged') return agent('unjudged', [], [`Start the godwit:evaluator agent with the prompt "${id}" and nothing else, and wait until it ends.`], { local });
 
   // the pull request

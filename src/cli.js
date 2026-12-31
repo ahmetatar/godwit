@@ -94,7 +94,7 @@ const COMMANDS = {
         return EXIT.DONE;
       }
       const step = nextStep(project, id);
-      const states = role === 'builder' ? ['unbuilt', 'failing', 'ci-failed', 'conflict'] : ['unjudged'];
+      const states = role === 'builder' ? ['unbuilt', 'failing', 'decisions', 'ci-failed', 'conflict'] : ['unjudged'];
       if (!states.includes(step.state)) {
         warn(`There is nothing for the ${role} to do now. ${id} is ${step.state}.`, ...bullets(step.reasons));
         return EXIT.AGENT;
@@ -177,7 +177,7 @@ const COMMANDS = {
     },
   },
   card: {
-    usage: 'godwit card <architecture|spec>',
+    usage: 'godwit card <architecture|spec|decisions>',
     summary: 'The format of a document, to read before writing one',
     run({ positionals: [kind] }) {
       if (!Object.hasOwn(SCHEMAS, kind ?? '')) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);

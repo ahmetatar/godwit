@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { makeGraphProject } from './graph-project.js';
-import { makeProject } from './helpers.js';
+import { choices, makeProject } from './helpers.js';
 
 const AUTO = 'public-catalog'; // the one feature of the example that may merge by itself
 
@@ -51,7 +51,7 @@ test('what the agent chose and a policy given later speak against it', () => {
   p.godwit(['start', AUTO]);
   p.onMain(() => p.regraph((g) => { g.nodes[AUTO].merge_policy = 'auto'; }));
   p.start(AUTO);
-  p.write(`docs/features/${AUTO}/decisions.md`, '# Decisions\n\n- Sorted by name.\n');
+  p.write(`docs/features/${AUTO}/decisions.md`, choices('Sorted by name'));
   p.commit();
   p.git('push', '-q', 'origin', 'HEAD');
   const { out } = p.drive(AUTO);

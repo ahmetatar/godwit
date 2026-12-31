@@ -29,8 +29,17 @@ fix. If you cannot fix it, push what you have and say what you tried.
   only the human changes what the feature should do. When an AC test looks wrong, leave
   it failing and say why.
 - Keep to the stack and the quality policy in `architecture.md`. Never add what the stack rules out or a second tool for a job it has.
-- You decide how. Where the spec leaves the behaviour open, choose, and add it at the end of `docs/features/<id>/decisions.md`:
-  the decision, the reason, the option you rejected. Never change an earlier entry.
+- You decide how. Where the spec leaves the behaviour open, choose, and add an entry at the end of `docs/features/<id>/decisions.md`.
+  Never change an earlier one. Its title is `# Decisions`, and every entry has exactly this form:
+
+  ```markdown
+  ## The choice in a few words
+
+  - **Decision:** what the product does now.
+  - **Reason:** why.
+  - **Rejected:** the other option, and why not.
+  ```
+
 - Do only this feature, and only the unit the brief names. A later unit gets a builder of its own.
 
 End with two or three sentences: what works now and what does not.
