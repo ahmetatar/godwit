@@ -19,6 +19,9 @@ the pull requests, so never keep a list of your own, and after a compaction just
 
 ## Rules
 
+- The human who asks for a run asks for what it takes: pushes to `feature/<id>` of the features it covers and to `godwit/runs`,
+  and one pull request for each feature. This holds in a cloud session that was given a `claude/` branch of its own too, so do
+  not ask again. Anything else, such as another branch or a forced push, still needs their word.
 - `--new` is the human's to give: it takes over what was approved since the run was started. Never add it yourself.
 - Start an agent with the prompt `next` gives and nothing else: no advice, no model. Run it in the foreground if you can.
 - Do not build, fix, judge or summarise yourself, and do not open the spec or the code. The agents read what they need.
