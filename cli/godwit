@@ -1,3 +1,12 @@
 #!/bin/sh
 # The SessionStart hook puts this folder on the PATH, so that nobody has to type the plugin's path.
-exec node "$(cd "$(dirname "$0")" && pwd -P)/godwit.js" "$@"
+# A link to this file is followed: godwit.js is next to the file itself.
+self=$0
+while [ -L "$self" ]; do
+  to=$(readlink "$self")
+  case $to in
+    /*) self=$to ;;
+    *) self=$(dirname "$self")/$to ;;
+  esac
+done
+exec node "$(CDPATH= cd -- "$(dirname "$self")" && pwd -P)/godwit.js" "$@"

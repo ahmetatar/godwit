@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { opening, stylesFor } from './banner.js';
 import { builderBrief, evaluatorBrief } from './brief.js';
 import { beforeChange, changeBrief, changeSpec } from './change.js';
 import { check } from './check.js';
-import { EXIT, GodwitError, bullets, print, short, sleep, warn } from './core.js';
+import { EXIT, GodwitError, bullets, print, readInput, short, sleep, warn } from './core.js';
 import { SCHEMAS, formatCard } from './docs.js';
 import { failures, record } from './evidence.js';
 import { currentBranch, git } from './git.js';
@@ -108,7 +107,7 @@ const COMMANDS = {
     usage: 'godwit change <id>   (what the human asked for on stdin)',
     summary: 'Lock the spec and tests as they were changed on the feature\'s branch; merging its pull request approves them',
     run({ project, id }) {
-      const { files, problem } = changeSpec(project, id, readFileSync(0, 'utf8'));
+      const { files, problem } = changeSpec(project, id, readInput('what the human asked for'));
       print(`Locked, with what the human asked for:`, ...bullets(files));
       if (problem) warn(`Committed, but not pushed: ${problem}`);
       return EXIT.DONE;
@@ -192,7 +191,7 @@ const COMMANDS = {
     run({ positionals: [event] }) {
       if (event === 'session-start') sessionStart(process.env);
       else if (event === 'pre-tool') {
-        const answer = preTool(JSON.parse(readFileSync(0, 'utf8')));
+        const answer = preTool(hookCall(readInput('the hook\'s call as JSON')));
         if (answer) print(JSON.stringify(answer));
       } else throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
       return EXIT.DONE;
@@ -204,6 +203,17 @@ const COMMANDS = {
 function partOf(text) {
   const [, number, of] = text.match(/^(\d+)\/(\d+)$/)?.map(Number) ?? [];
   return number >= 1 && number <= of ? { number, of } : null;
+}
+
+/** What Claude Code gives a hook on stdin. */
+function hookCall(text) {
+  try {
+    const call = JSON.parse(text);
+    if (typeof call?.cwd === 'string') return call;
+  } catch {
+    // said below
+  }
+  throw new GodwitError('This is for Claude Code to call: stdin has to be a hook\'s call as JSON, with its cwd.', EXIT.USAGE);
 }
 
 /** The commands whose only argument is a feature's id. */
@@ -256,7 +266,7 @@ function judge(project, id) {
   if (local.name !== 'unjudged') {
     throw new GodwitError(`No verdicts taken: ${id} is ${local.name}. ${local.tests ? 'This code has its verdicts.' : 'There is no passing test result for this commit; run godwit verify first.'}`);
   }
-  return save(project, id, verdictsFrom(project, local.spec, local, readFileSync(0, 'utf8')));
+  return save(project, id, verdictsFrom(project, local.spec, local, readInput('the verdicts as JSON')));
 }
 
 /** Every command takes these. */

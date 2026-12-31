@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { isatty } from 'node:tty';
 
 /** Who can move a feature on; every command ends with one of these. */
 export const EXIT = Object.freeze({
@@ -20,6 +22,13 @@ export class GodwitError extends Error {
 
 export const print = (...lines) => lines.forEach((l) => process.stdout.write(`${l}\n`));
 export const warn = (...lines) => lines.forEach((l) => process.stderr.write(`${l}\n`));
+
+/** All of stdin; `what` tells somebody at a terminal what the command waits for. */
+export function readInput(what) {
+  if (isatty(0)) warn(`Type or paste ${what}, then press Ctrl-D on a line of its own.`);
+  return readFileSync(0, 'utf8');
+}
+
 export const bullets = (items) => items.map((i) => `- ${i}`);
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 export const short = (sha) => String(sha).slice(0, 12);
