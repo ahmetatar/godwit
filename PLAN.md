@@ -1,8 +1,8 @@
 # godwit: plan
 
-A Claude Code plugin that builds one feature at a time in the cloud, with the human's computer off. The human is there at
-the start, to settle what "done" means, and at the end, to merge. In between a loop builds and checks the feature until
-code, and an agent that did not write it, say it is done.
+A Claude Code plugin that turns product intent into an approved graph of features, then builds them in the cloud
+with the human's computer off. The human can run one feature, one phase or the whole approved graph. A feature
+keeps its identity through later fixes and changes. Each delivery has its own pull request.
 
 The bar-tailed godwit makes the longest known non-stop flight of any bird.
 
@@ -11,57 +11,55 @@ for the projects that use it.
 
 ## Goals
 
-- One run builds one feature. It may take hours. Building a whole product in one run is not a goal.
-- Features are built one after another, each merged before the next one starts.
-- The human acts twice: approves the spec, merges the result. In between only a `blocked` feature needs them. Wanting
-  something else at the end costs them one sentence, and no merge more.
-- "Done" is precise before the work starts, and proven for the code that is merged.
-- Works in Claude Code cloud sessions, and the same way on a local machine.
-- No drift and no lost work: after a compaction, a lost VM or a usage limit, the run goes on from the last pushed slice
-  towards the same locked goal.
-- Hooks only enforce rules. They do not drive the process.
-- One plugin for every project; each project states its own quality policy, commands and standards in `architecture.md`.
-- Backend and web UI projects. No iOS.
-- What the cloud cannot check, the human checks before merging.
-- No token is spent twice on the same question: what code or an earlier round has settled, no agent checks again.
-- As few parts as the job needs. A part is added when a real run fails without it, not before.
+- Refine a product together before building it. Review the graph, specs and acceptance criteria (ACs) in one pull
+  request, over several days if needed. Later changes should cost only the work they affect.
+- Keep each feature independently buildable, testable and reviewable. Give the human a choice of how far to run
+  without changing how a feature is built.
+- Take a bug report or a change of mind in one sentence. Find the smallest correction, prove it and keep the
+  rest of the product's approvals and evidence intact.
+- Make "done" precise before work starts and prove it for the code that lands. Bring back the evidence and the
+  decisions that still need a person.
+- Resume after compaction, a lost VM or a usage limit with the same authority, budget and last pushed work.
+- Work the same way locally and in Claude Code cloud sessions. Support backend and web UI projects.
+- Spend tokens on judgment. Reuse what code or an earlier round has settled.
 
 ## Decisions
 
 | Decision | By |
 |---|---|
-| A run is one feature and takes hours, not days. The human is there at the start and at the end. | human |
-| A human approves a spec by merging its pull request. A rule keeps the agent from merging; approvals are not signed. | human |
-| New repository, one plugin, no extension system. | human |
-| The name is `godwit`. The npm name `godwit` is taken, so a published package needs another (scoped) name. | human |
-| The CLI decides the next step, the main session carries it out, git is the memory. Dynamic workflows are optional. | human |
-| State is computed from the files and the pull request's checks, never stored. | design |
-| A run never picks up the next feature: it ends done or `blocked`. The human merges, then starts the next one. | human |
-| No merge is automatic, not even with CI passed and nothing left for a person: what the evaluator is worth on real work is still open. | human |
-| Features are built one after another, and none on another's work before that is merged. | human |
-| Of two features that touch the same screen or module, one depends on the other. | human |
-| Features and dependencies are in one `docs/features/PLAN.md`: what touches the same place shows only side by side. | design |
-| Merging another feature does not undo a verdict; CI proves the merged code with every feature's tests. | design |
-| Three agents: spec reviewer, builder, evaluator. | human |
-| The builder runs on Sonnet, the spec reviewer and the evaluator on Opus, each set in its agent definition. | human |
-| The human opens the spec session on Opus. The driver names no model when it starts an agent: that would override the definition. | design |
-| The evaluator judges an AC again only when it failed or a fix can touch it, and never tests the tests. | human |
-| The run ends when the pull request's CI has passed: the agent waits for it and fixes what fails. | human |
-| CI runs every finished feature's tests on every pull request: shared between jobs, and in each job by one command. Running only some of them waits until this is too slow. | human |
-| The thinnest whole loop is built first; other parts wait until a real run needs them. | human |
-| No `bin/` directory: claude.ai does not install a plugin that has one. | design |
-| The plugin's SessionStart hook puts the CLI's folder on the PATH, so every agent types `godwit`. Works in a local session and in its agents; not measured in the cloud. | design |
-| A feature is `blocked` after 5 failed rounds, or when CI has failed more than 3 times. The 5 is a first choice, to be set by the runs of step 2. | design |
-| A change of an approved spec is made on the feature's branch and approved by the merge of its pull request, which shows it first. A spec pull request of its own for one sentence was too slow. | human |
-| `decisions.md` never gets to the base: it is taken out before the pull request is shown, which keeps its text. | human |
-| Setup works in a repository with code and in an empty one, from the first version. | human |
-| Pull request previews are a separate, loosely coupled plugin that adds a workflow to the project's CI. | human |
-| godwit does not know the preview plugin: they meet only on GitHub. `next` waits for every required check. | design |
+| One plugin, `godwit`. Each project states its quality policy, commands and standards in `architecture.md`. | human |
+| A human merge approves the graph and specs. Starting a run is a separate choice. | human |
+| `docs/features/graph.json` is the sole product plan. Specs define behaviour. The CLI computes progress and the next action from git, pull requests and checks. | human |
+| `/godwit:run` takes a feature id, a phase id or `--graph`. Only the last can continue into another phase. | human |
+| After shared work lands, the regular features of a phase can merge in any order. No feature builds on unmerged work. | human |
+| A feature keeps one id. Each delivery uses one branch and one pull request to the project base. Units get separate implementation commits. | human |
+| A fix restores approved behaviour. A change revises it. Human-reported UI fixes and all spec changes require a human merge. | human |
+| Merge policy defaults to manual. A separate deterministic process may merge explicitly authorized implementations after an observation period. Agents never merge. | human |
+| Start with one driver and one feature at a time. A later dynamic workflow can consume the same CLI decisions. | human |
+| Keep three agents. The builder runs on Sonnet, the spec reviewer and evaluator on Opus. The human opens the planning session on Opus. | human |
+| Agent definitions set the models. The driver supplies no model override. | design |
+| A feature stops after 5 failed rounds or a fourth CI failure. Revisit the limits using measured runs. | design |
+| Hooks enforce rules. CI checks them again and runs every finished feature's tests. | human |
+| Setup supports existing and empty repositories. Pull request previews remain a separate plugin. | human |
+| No `bin/` directory. The SessionStart hook puts the CLI's directory on the PATH. The npm name `godwit` is taken, so publishing needs a scoped name. | design |
 
-What follows from approval by merge: every human decision is a merge, so nothing depends on a command typed in one session.
-A spec is approved when its `lock.json` is on the remote base branch. A change of it is approved by the same merge as the
-code ([A change at the end](#a-change-at-the-end)). Acceptance criteria (ACs) only a person can check are listed at the top of
-the feature's pull request, and merging it signs them off.
+The **project base** is the remote branch named in `architecture.md`, usually `main`. Merging a planning pull
+request approves the graph and the specs bound by their `lock.json` files. Only a merged implementation counts
+as an accepted feature. A passing pull request can still be [waiting for a human](#merge-policy).
+
+## Commands
+
+| In Claude Code | Purpose |
+|---|---|
+| `/godwit:plan` | Turn intent into a product plan or extend an approved one |
+| `/godwit:spec <id>` | Refine the specs for a feature or phase |
+| `/godwit:run <id>` or `/godwit:run --graph` | Build the [selected scope](#three-run-scopes) |
+| `/godwit:fix <feature-or-pr> <report>` | [Restore approved behaviour](#fixing-approved-behaviour) |
+| `/godwit:change <feature> <request>` | [Change the agreed behaviour](#changing-a-feature) |
+| `/godwit:status` | Report progress, open reviews, blocked work and the next action for the graph or a named scope |
+
+During maintenance, the human can start with a plain-language report. Godwit identifies the feature, unit and
+rule, then proposes the [smallest action](#one-identity-across-deliveries).
 
 ## Setup
 
@@ -78,87 +76,510 @@ they are. Only what a decision above rules out changes:
 | the setup is committed on the base branch | one pull request; merging it approves the setup |
 | iOS and Android | out |
 
-One thing is added: where the GitHub plan does not allow a required check, setup tells the human that a failed `check`
-will not stop a merge.
+Setup checks which rules the repository can enforce. It warns when a failed `check` cannot prevent a merge.
+Automatic merging stays off wherever the [merge conditions](#merge-policy) cannot be enforced.
 
 ## The start
 
-Nobody answers questions during the run, so every question is asked here. The human and the spec skill write the spec;
-its pull request can be merged when:
+### Intent and refinement
+
+`/godwit:plan` starts from the human's description of the product. The planning skill reads the existing code and
+architecture, proposes the phases, shared work, features and units, and writes the graph and **all** the specs,
+AC tests and stand-ins. The CLI writes the locks. A first planning pull request can contain twenty specs and one
+graph. Its description indexes the specs by phase, calls out common contracts and human checks, and lists every
+request for automatic merge authority.
+
+Keep that pull request open through refinement. The reviewer checks the whole product for contradictions. The human
+can answer questions, split a feature or change a contract over several days. Revise the graph and affected specs on
+the same branch, rerun the affected trials and review the result together. The human sees what changed since the
+last review. The planning pull request contains no feature implementation.
+
+When the product grows, run `/godwit:plan` with the new intent. A subscription change might add two nodes and two
+specs. Show the graph diff, affected contracts and any change in authority. Preserve unrelated locks, tests and
+evidence. A human merge approves the revision. [Running work keeps its original scope](#changes-during-a-run).
+
+`/godwit:spec <id>` can still refine one feature or phase. It uses the same planning pull request and validation
+rules. The human can approve a small plan without writing a roadmap for the rest of the product.
+
+### How to split the work
+
+The planning skill starts with the behaviour the human wants and proposes boundaries with reasons. The spec reviewer
+tests those boundaries before approval.
+
+| What the planning skill finds | What to do |
+|---|---|
+| Several behaviours need one another or change the same flow together | Make them ordered units of one feature |
+| Several features need a new common contract | Extract the smallest independently usable shared feature |
+| A common capability already exists on the project base | Use it directly |
+| One shared feature needs another | Combine them or move the prerequisite to an earlier phase |
+| Seeing the result may change what the human wants next, or the pull request would be too large to review | Move the follow-up to a later phase |
+
+For example, application language and time zone can be shared settings. Account preferences that need a signed-in
+user belong with authentication. Putting them in shared settings would require authentication before it could start.
+
+For each regular feature, assume earlier phases and this phase's shared work have landed. The reviewer must be
+able to answer yes to all four.
+
+1. Would the feature still work if the other regular features were cancelled?
+2. Can it start from a clean checkout of the project base?
+3. Can it merge first without breaking the product?
+4. Can it prove all its ACs without code, data or stand-ins from another regular feature in this phase?
+
+Apply the same test to each shared feature against the base at the start of the phase, without any other feature of
+that phase. A failed answer sends the split back to planning. Flag likely overlaps in routes, migrations, manifests
+and other common files. Show the human the units, AC count, affected modules, expected size and manual checks of
+each pull request. Show how many features will wait for shared merges.
+
+### Before approval
+
+Nobody answers questions during the run, so every question is asked here. These rules apply to every spec in the pull
+request.
 
 - **Every AC says how it is checked:** by a test, a property, the evaluator or a person, with a worked example. One
   that only a person can check says why.
-- **Every AC test can tell right from wrong:** it fails on an assertion today, passes on a right stand-in and fails on
-  a wrong one. This is settled here, once: the evaluator does not repeat it.
-- **A fresh spec reviewer has read it** and lists the assumptions nobody stated, ACs that contradict each other or
-  another spec, existing behaviour the feature touches without an AC, and places where two builders could build
-  different things. The human answers each one, or leaves it to the agent in writing.
-- **`preflight <id>` passed in the cloud environment the run will use:** the gates pass on the base, the product starts,
-  the services, secrets and network it needs are there, a push works. An AC the cloud cannot check is one for a person.
+- **Every AC test can tell right from wrong.** It fails on an assertion before the behaviour exists, passes on a
+  right stand-in and fails on a wrong one. Keep the right stand-ins for earlier units, shared work and earlier
+  phases in place across all three trials where needed. During the build, use the real implementations.
+- **A fresh spec reviewer reads the specs together.** It checks that the contracts between features agree and lists
+  unstated assumptions, contradictory ACs, existing behaviour touched without an AC and places where two builders
+  could build different things. Trace each requested behaviour and important edge case to an AC or an explicit
+  exclusion. A missing requirement can escape both tests and evaluation. Surface gaps for the human to settle
+  before approval, including cases the human explicitly delegates.
+- **Preflight passed in the cloud environment the run will use.** The gates pass on the base, the product
+  starts, the services, secrets and network the selected scope needs are there, and a push works. An AC the cloud
+  cannot check is one for a person.
 
-The spec skill carries most of this work. The human says in a few sentences what they want; the skill writes the spec, the
-tests and the stand-ins, and tries them. It asks only what changes the behaviour, each question with the answer it proposes.
-What is left for the human is to answer, read and merge.
+Planning CI checks the graph, locks, contracts and test trials. Tests for unbuilt features are expected to fail on
+the current product. They become due as their units are built. The gates and finished features' tests must stay
+green throughout refinement. A human merges the planning pull request when these checks and review are complete.
 
-Merging approves the spec. The human then starts a cloud session with the feature's id. Days may have passed since the
-merge: a secret can expire, the base can change. So the first step `next` names in a run is `preflight <id>` again, and
-nothing is built until it passes. The human turns the computer off after that; if it fails, they are still there to fix it.
+## The graph
+
+### The approved graph
+
+`docs/features/graph.json` is versioned with the specs. The node key is a stable feature id. The phase list supplies
+membership and order, and each node lists its units in build order. The spec describes those units, their contracts
+and ACs. A unit id is local to its feature.
+
+```json
+{
+  "version": 1,
+  "product": "room-booking",
+  "phases": [
+    {
+      "id": "mvp",
+      "title": "MVP",
+      "order": 1,
+      "budget_minutes": 240,
+      "features": ["settings", "design-system", "authentication", "public-catalog", "contact"]
+    },
+    {
+      "id": "billing",
+      "title": "Billing",
+      "order": 2,
+      "budget_minutes": 90,
+      "features": ["invoices"]
+    }
+  ],
+  "nodes": {
+    "settings": {
+      "kind": "shared",
+      "priority": 1,
+      "spec": "docs/features/settings/spec.md",
+      "merge_policy": "auto",
+      "areas": ["configuration", "localization"],
+      "units": ["language", "time-zone"]
+    },
+    "design-system": {
+      "kind": "shared",
+      "priority": 2,
+      "spec": "docs/features/design-system/spec.md",
+      "merge_policy": "auto",
+      "areas": ["ui"],
+      "units": ["tokens"]
+    },
+    "authentication": {
+      "kind": "feature",
+      "priority": 1,
+      "spec": "docs/features/authentication/spec.md",
+      "merge_policy": "manual",
+      "areas": ["identity", "sessions"],
+      "resources": ["database", "mail-sandbox"],
+      "units": ["registration", "login", "forgot-password", "profile-management", "session-management"]
+    },
+    "public-catalog": {
+      "kind": "feature",
+      "priority": 2,
+      "spec": "docs/features/public-catalog/spec.md",
+      "merge_policy": "auto",
+      "areas": ["catalog"],
+      "units": ["listing", "filtering", "detail"]
+    },
+    "contact": {
+      "kind": "feature",
+      "priority": 3,
+      "spec": "docs/features/contact/spec.md",
+      "areas": ["contact"],
+      "units": ["contact-form", "confirmation"]
+    },
+    "invoices": {
+      "kind": "feature",
+      "priority": 1,
+      "spec": "docs/features/invoices/spec.md",
+      "merge_policy": "manual",
+      "areas": ["billing"],
+      "units": ["issue", "download"]
+    }
+  }
+}
+```
+
+- `version` selects the schema. The git revision identifies an approval. Keep ids stable across edits. Phase
+  `order` increases from first to last. Each `spec` points to its own `docs/features/<id>/spec.md`.
+- `kind` is `shared` or `feature`. Lower `priority` goes first among eligible nodes, with phase list position as the
+  tie-breaker. Priority grants no permission to cross a phase or shared boundary.
+- `areas` describe likely overlap. Optional `resources` name services for preflight, never credentials. Later
+  scheduling can use both. An optional node `budget_minutes` can tighten the phase limit.
+- `merge_policy` is `manual` or `auto`. Omission means `manual`, as for contact above. A shared node gets no
+  special merge permission.
+
+Validate before approval and on every run. Reject unsupported versions, unknown fields, duplicate keys, ambiguous
+ids, duplicate phase orders, missing or repeated members, invalid budgets, missing specs or locks, and disagreements
+between unit ids and ACs. Every node belongs to exactly one phase. An invalid plan cannot authorize any action.
+
+### The runtime graph
+
+`godwit graph --json` resolves the approved graph against the remote base, locks, branches, evidence, pull requests
+and required checks. It returns the graph revision, run scope, remaining budget, phase progress, eligible features,
+their order and the reasons others must wait. The driver, `next`, `status` and any later workflow or dashboard use
+the same resolver. A run never writes progress into `graph.json`.
+
+One node in that output while the second unit is being built might look like this.
+
+```json
+{
+  "id": "authentication",
+  "phase": "mvp",
+  "state": "building",
+  "current_unit": "login",
+  "completed_units": 1,
+  "total_units": 5,
+  "round": 2,
+  "branch": "feature/authentication",
+  "pr": null,
+  "need_human": false,
+  "can_start": false,
+  "can_merge": false,
+  "next_action": "verify",
+  "reasons": []
+}
+```
+
+`can_start` is for new work. An active node resumes at `next_action`. `need_human` means someone must act now.
+A manual feature can build unattended until review. `can_merge` is true only when the automatic merger may act
+now. Inability to read current evidence or checks never grants permission. Include the head and base commits,
+check results, pull request link and merge decision when available.
+
+| Node state | What follows |
+|---|---|
+| `waiting` | Show the missing phase or shared merges |
+| `eligible` | The CLI can select the node for a new build |
+| `building` | Continue the unit, including verification, evaluation and fixes |
+| `waiting_for_ci` | Wait for the current combination or send a failure back to the builder |
+| `ready_to_merge` | Ask the isolated merger to recheck the authorized pull request |
+| `awaiting_review` | Show the human checks or observation decision and proceed with other eligible work |
+| `blocked` | Record the decision needed and skip this node until the cause changes |
+| `merged` | Confirm acceptance on the base and recalculate which nodes can start |
+
+### Keeping a large graph small
+
+Keep scheduling metadata in the graph. Keep spec text, ACs, tests, evidence, screenshots, logs and pull request
+history outside it. A fix or an AC revision adds no node. Git and the pull requests preserve that history.
+
+The CLI can read the whole graph locally. Fetch the base and remote refs together, derive accepted work from
+the approved locks and evidence on the base, and list open pull requests in batches. Query detailed checks only
+for active work. Do not make a GitHub request per completed feature. Refresh the exact head, base and checks
+before any merge.
+
+| CLI view | Returns |
+|---|---|
+| `godwit graph --summary` | Counts by phase and state, budget left and decisions needed |
+| `godwit graph --phase mvp` | Members of that phase and what each is waiting for |
+| `godwit graph --feature authentication` | One feature, its units, current delivery, evidence and pull request |
+| `godwit graph --eligible` | Nodes that can start now, in scheduling order |
+| `godwit graph --blocked` | Blocked nodes, causes and decisions needed |
+
+Each view accepts `--json`. Compute eligibility against the full graph before filtering. The driver normally
+reads one step. A builder working on login gets the current feature and unit, relevant ACs, contracts and
+architecture rules, the relevant diff and the last failure. Fetch more only to resolve a specific doubt.
+Neither the builder nor the evaluator needs hundreds of unrelated specs in context.
+
+For scale, repeating the six example node shapes with unique ids, paths and one phase per group gave the
+following synthetic sizes in decimal KB. Compact JSON omits formatting whitespace. These figures measure the
+plan file alone.
+
+| Features | Two-space indentation | Compact JSON |
+|---:|---:|---:|
+| 20 | 7 KB | 4 KB |
+| 100 | 35 KB | 22 KB |
+| 1,000 | 348 KB | 218 KB |
+| 10,000 | 3,510 KB | 2,208 KB |
 
 ## Order
 
-`docs/features/PLAN.md` lists the features and what each depends on. It changes at the start, with the human, never during
-a run. A feature depends on another when:
+### Shared work comes first
 
-- it needs the other's behaviour or data, or
-- both change the same screen or module, even if neither needs the other. In room-booking, `calendar-file` and
-  `cancel-booking` both add a button to the day view, so one depends on the other.
+The CLI derives the order from three rules. There are no individual feature dependency lists.
 
-In doubt, it depends. `next` refuses a feature until those it depends on are merged, and its branch starts from the base
-that has them.
+1. **Across phases**, all implementations in earlier phases must be on the project base before the next opens.
+2. **Within a phase**, every shared implementation must be on the project base before any regular branch is created
+   or resumed. A merged spec or green pull request cannot satisfy this rule. With no shared nodes, start regular work
+   immediately. Features within either group can merge in any order.
+3. **Within a feature**, build units in the approved order on the same branch. Units have no run command or pull
+   request of their own.
 
-Features are built one after another: the human merges one and starts the next. The base can still move during a run. Two
-things keep a broken merge out then: git stops on a conflict, and a pull request merges only when it is up to date with the
-base and CI has run every feature's tests on it. A conflict needs the human to start the agent again.
+In the [example](#the-approved-graph), settings and the design system can both go to review. Once both merge,
+authentication, the catalogue and contact can each start from the latest project base. A manual authentication
+review leaves the catalogue and contact free to proceed. Billing waits for all five merges.
+
+### Three run scopes
+
+| Human command | Scope | Where it stops |
+|---|---|---|
+| `/godwit:run authentication` | One feature, even inside a phase | At that feature's result. Never builds a prerequisite. |
+| `/godwit:run mvp` | Remaining work in one approved phase | At the phase boundary, even if all its features merged |
+| `/godwit:run --graph` | All approved nodes in the starting revision | After the last phase or when no authorized work can advance |
+
+All three enforce the same shared rule, checks and merge policy. Start by showing the scope, approval revision,
+budget, possible automatic merges and any human gates. Repeat `preflight` in the execution environment before
+building. Check newly needed resources when a node starts. A missing resource blocks the affected work.
+
+The human can run and merge authentication alone, then run contact alone or switch to the rest of the phase or
+graph. Stop the previous driver first. Resume existing branches and pull requests, skip accepted work and never
+run two writers on a feature. Every new `feature/<id>` starts from the latest remote project base.
+An explicit [maintenance request](#maintenance) can work on a feature that has already merged.
+
+### Changes during a run
+
+At launch, pin the selected ids, phase boundaries, approved graph revision, spec locks, policies and budget in git.
+The project base can advance as features merge. Re-read the live approvals before choosing work and again before
+merging. Compare the relevant approvals, so an ordinary implementation merge does not invalidate the run.
+
+- An unrelated addition waits for a new run. A restart resumes the original selection.
+- A changed contract, removed node, new shared requirement or changed phase boundary pauses affected work. Show
+  the difference, recheck the affected specs and evidence, and require an explicit start on the revised scope.
+  Independent work can continue only where its prerequisites still hold.
+- A revoked permission applies immediately. A broader permission never enlarges a running job. No stale run
+  can merge based on an older, more permissive policy.
 
 ## The end
 
-The run ends with a pull request whose CI has passed. It shows at the top:
+Each delivery opens one pull request to the project base. Show the phase, feature, approved revision and merge policy,
+then the unit commits, evidence for each AC, choices from `decisions.md` and any manual checks with their steps and
+expected result. Remove `decisions.md` before presenting completed work. If a unit blocks, leave the feature as a
+draft with the completed units, the stopped unit and the decision needed.
 
-- each AC with its evidence
-- the ACs only a person can check, with the commit, the steps and the expected result
-- the choices the agent made that the spec left open (from `decisions.md`)
-- for a `blocked` feature, a draft with the one decision it needs
+**Ready for review** means the whole feature passed verification, evaluation and required CI. **Accepted** means
+the implementation was merged into the project base. A phase is accepted only when all its features have merged.
 
-### A change at the end
+Group the run report by phase. Link the pull requests, distinguish human and automatic merges, and show pending
+reviews, blocked units, untouched features and why they wait. Include the [combined check](#checking-the-phase-together),
+budget left and how to resume. An open review must never be reported as a merge.
 
-The human reads the pull request and wants something else. `/godwit:change <id> <what should change>`, as often as they like:
+### Merge policy
 
-1. The session changes the spec and its AC tests on the feature's branch, and takes the choices it overrules out of
-   `decisions.md`. `godwit change` locks them again with the human's words, commits and pushes.
-2. The run goes on: the builder gets the change as its reason, every gate and AC test runs again, and the rounds count from zero.
-   The evaluator judges the ACs whose text or test changed, and those the diff or the changed spec can touch.
-3. The same pull request shows, before anything else, what was asked for and the whole difference from the spec on the base.
-   Merging it approves both. After the merge, a change is a new pull request, made the same way.
+The human always merges setup, planning and policy changes. Each implementation defaults to manual review.
+A missing `need_human` or a value of `false` grants no authority. Only an explicit `"merge_policy": "auto"` on a
+human-approved node can make an implementation eligible. A manual merge signs off the listed human checks.
 
-What this gives up: the CLI cannot tell a change the human asked for from one an agent made up. `check` passes a changed spec only
-when the pull request shows it, so the wall against an easier spec is the human who reads that part.
+Start in **observation mode**. For each pull request, report whether it would have merged and why. The human still
+merges it. Compare those decisions with actual review corrections and missed defects. Only after a human enables
+automatic merging for the project through a separate reviewed policy change may the merger act. Disabling it takes
+effect even during a run.
+
+A deterministic merger isolated from the driver and agents reads the trusted rules from the project base. It
+receives a pull request identity and expected commits, then independently verifies all of the following.
+
+- The open, non-draft pull request is for the selected node and targets the project base. The approved run and
+  current graph both authorize `auto`. Phase, shared and budget rules still hold.
+- The branch leaves the graph, approved spec, AC tests, locks, gates, policy and CI workflow intact. It contains
+  only the authorized feature's work. Any requested change to an approval requires a person.
+- Every unit is complete, every AC passes, the independent evaluator agrees, and no AC requires a person. There
+  are no open decisions, conflicts, unresolved review requests or outstanding combined failures affecting it.
+- There is no pending human report and this delivery has no [human-reported UI fix](#browser-feedback).
+  Recheck that condition immediately before merging, even if CI passed before the report arrived.
+- All required checks, including any required preview, passed for the exact head and base being merged. Repository
+  protections and review requirements are satisfied without bypass.
+
+Keep merge credentials out of agents and jobs running feature code. Recheck authority and commits at the point of
+merge. If either commit moved, discard the decision and recheck the new combination. Unavailable or unverifiable
+information leaves the pull request open. Record the decision, approval revision, commits and result on the pull
+request. Confirm the merge on the remote base before releasing work. After a lost response, read the result before
+retrying. A merge must never be issued twice for the same work.
+
+The [cloud probe](#step-1-what-to-measure) found that an agent could act as the user's admin account. A hook
+alone cannot isolate the merger. Demonstrate separate permissions before enabling automatic merges in that setup.
+
+## Maintenance
+
+### One identity across deliveries
+
+The feature id names a product capability. For example, `authentication` can have an initial implementation,
+a mobile layout fix, a new duplicate-email AC, a password policy change and a later Google login unit. The graph
+still has one authentication node. Its pull requests and commits tell the story.
+
+The human describes the symptom or desired result. Read the approved spec, current product and evidence, find the
+feature and unit, then propose the smallest action that fits. Ask only when the answer changes expected behaviour
+or scope. A bug report never authorizes changing the acceptance criteria.
+
+| Finding | Smallest action | Graph edit |
+|---|---|---|
+| The product violates an approved AC, contract or quality rule | Fix the implementation and prevent a recurrence | None |
+| A known AC was skipped in verification | Complete the missing verification | None |
+| An edge case was never specified | Add an AC and test to the existing unit | None |
+| The human wants different behaviour | Revise the affected AC and test | None within the existing scope |
+| A distinct set of behaviours belongs to this feature, such as Google login | Add a unit to this node and refine its spec | Update the node |
+| A new capability can ship independently | Plan a feature | Add a node |
+| Several features need a new common capability | Plan the smallest shared feature | Add a shared node |
+
+Graph edits, changes to shared contracts and changes in merge authority go through [refinement](#intent-and-refinement).
+Adding a unit to an accepted feature reopens only the new and affected work after plan approval. Count it as
+complete only when evidence covers the newly approved version.
+
+**While the pull request is open**, record the report against its current head, suspend automatic merging during
+triage and continue on that branch and pull request. **After a human or automatic merge**, start a small follow-up
+from the latest project base, link the previous pull request and keep the feature id. If a merge won the race
+with the report, take the follow-up path. Never reuse an outdated branch tip or start a second writer.
+
+Show the accepted version and any active follow-up separately in the runtime graph. The previous merge cannot
+mark the follow-up done. Keep unrelated nodes and the phase intact. Resume the same delivery after interruption,
+with its own evidence and retry count.
+
+### Fixing approved behaviour
+
+`/godwit:fix authentication "A valid password is rejected on login"` restores behaviour already promised.
+
+1. Identify the rule and reproduce the failure on the reported version. Check the current head as well. If it
+   already works, show the evidence and avoid an unnecessary product edit. If reproduction is impossible, ask for the
+   smallest useful detail. Never claim a fix without verification.
+2. Capture a failing regression test before changing product code. Reuse a test that already exposes the fault.
+   Otherwise add a focused test in the project's regression suite outside the locked AC test roots. Record the
+   failing assertion, feature, unit and relevant AC or rule. Keep the graph, spec, locks and AC tests intact.
+3. Fix the affected code. Run the regression and [verify the delivery](#verifying-a-delivery). Show the failure
+   before and pass after on the pull request. If only a person can reproduce the issue, record manual steps
+   and require that person's check instead of inventing automated evidence.
+
+The normal [merge policy](#merge-policy) applies to a verified repair that preserves the approved behaviour.
+Human-reported UI fixes always require review.
+
+### Changing a feature
+
+`/godwit:change authentication "Require at least 12 characters for passwords"` changes the agreed behaviour.
+Update the relevant contract, ACs and tests. Keep an existing AC's id. For a new AC, assign the next unused id
+in the feature and attach it to its unit. Run the changed tests against the current product and the right and
+wrong stand-ins. If the product already meets the new AC, show that the test still rejects the wrong stand-in.
+
+The CLI locks the revision with the human's words, removes superseded decisions and resets the feature's rounds.
+Implement only the affected units. Show the request and full spec and test diff first in the implementation pull
+request. One human merge approves both. The CLI cannot authenticate who supplied the words, so even an `auto`
+node needs that review. No separate planning pull request is needed for an AC change within the same unit.
+
+**A missing AC and a missing verdict are different failures.** If a known AC lacks its required result, reject
+the incomplete evidence and run the missing check. If duplicate email rejection was never specified, the
+evaluator cannot infer the intended policy. During refinement, flag that gap. After approval, a request such as
+`/godwit:change authentication "Reject a second registration with the same email"` adds the AC to registration
+without creating a new unit or changing the graph.
+
+### Verifying a delivery
+
+Use the approved spec, last valid evidence, report and diff to narrow the builder's work. Run the gates, the
+feature's AC tests and regression suite. The independent evaluator checks the reported fault, failed, new or
+changed ACs, all ACs the diff can affect and those without tests. Carry the rest with a reason and the original
+commit under the [evaluator rules](#what-the-evaluator-does). CI still checks every finished feature. A small
+repair needs no rebuild of unrelated units or review of the entire graph.
+
+### Browser feedback
+
+The human can name the feature or give the pull request number, with an optional annotated screenshot.
+
+```text
+/godwit:fix authentication "The login button is off screen on mobile"
+/godwit:fix #42 "The login button disappears at 390 × 844"
+```
+
+Resolve the pull request to its repository, feature, unit and commit. A report on authentication can identify
+login without a unit command. A new visual preference outside the approved design goes through `/godwit:change`.
+
+1. Open the reported page in a browser using the preview when available or a local build of that commit. Match
+   the route, viewport, browser and relevant data. Reproduce the steps and capture a before screenshot.
+2. Add a regression that detects the failure, such as checking that the login button is visible and clickable.
+   Apply the fix. A fresh evaluator repeats the interaction at the same viewport and checks affected layouts.
+   Capture an after screenshot. Where the browser cannot reproduce the issue, leave it for human verification.
+3. Update the pull request with the expected and observed behaviour, unit, steps, browser, viewport, before and
+   after images tied to their commits, regression result and evaluator verdict. Link the refreshed preview for
+   the new head when available. Keep screenshots in review artifacts and use test data.
+4. Persist the human review requirement for this delivery across pushes and restarts. Show `need_human: true`
+   when review is due and keep `can_merge: false` even on an `auto` node. Never change the node's long-term policy.
 
 ## Layers
 
-| Layer | Does |
+| Layer | Responsibility |
 |---|---|
-| Cloud session | one per feature, started by the human |
-| Main session | the driver: asks `next`, starts the agent it names, asks again |
-| CLI | computes the state, names the next step, runs gates and tests, checks locks; the only one that says "done" |
-| Agents | spec reviewer; builder; evaluator, which checks what the product does, screens included, and the quality policy |
-| Hooks | refuse three things: edits to locked files, merging, leaving an active run unfinished |
-| CI | holds every rule again, also where no hook ran; runs no agent |
-| Mods | display only (a status pane); never a rule or state; not in the first version |
+| Cloud or local session | One driver for the selected scope. Follow `next` and report the outcome. |
+| CLI | Resolve the graph, choose work, check locks, run gates, verify evidence and compute eligibility |
+| Agents | Spec reviewer, builder and evaluator. Each reads only the material needed for its task. |
+| Hooks | Refuse unauthorized edits, agent merges and premature stops |
+| CI | Enforce approvals and test the proposed combination. Run no agent. |
+| Merger | Recheck authorization and land only an eligible implementation |
+| Optional clients | A dynamic workflow can dispatch CLI steps. A dashboard can display the runtime graph. |
 
 ## The loop
 
-`next <id>` reads the state in git and prints the one step to take now: which agent to start, or which command to
-run. Order, limits and the rules for a stuck feature are code in the CLI, tested like any other code.
+### Choosing the next action
+
+`next <feature>`, `next <phase>` and `next --graph` use the same resolver with different scopes. The first driver
+works sequentially. It asks again after every step, including a merge or a block. No agent chooses the next node.
+
+1. Refresh the graph and the selected revision's approvals. Check budget and remote availability. Stop on a global
+   failure and identify what is missing. A local block affects only that work and anything waiting for it.
+2. Reconcile unfinished pushes, pull requests and merge attempts. Hand an eligible automatic merge to the merger.
+   After a confirmed merge, refresh the base and recompute eligibility before doing anything else.
+3. Resume interrupted work that can advance. Otherwise take the highest-priority eligible node in scope. Skip
+   accepted deliveries, manual reviews and blocked nodes. An explicit fix or change selects just its own delivery.
+   Keep the same branch, evidence and retry limits on resume.
+4. Follow the [feature loop](#the-feature-and-its-units). If CI is running, wait within its timeout. Fix failures on
+   the same pull request. On success, apply the merge policy. A manual review does not hold up independent work.
+5. At the end of each eligible group [check open results together](#checking-the-phase-together). If a human merge
+   is needed to advance, list the exact pull requests and stop once independent work is exhausted. Resume with the
+   same selector after the merge. Only graph scope advances automatically across accepted phases.
+
+Finish when the selected results are ready or accepted and no automatic action remains. Otherwise stop with the
+reason when only a human can advance, the budget runs out or the scope ends. Never wait indefinitely for a review.
+
+Record the start and stop times in git. Count active time against the approved phase and node limits, including CI
+waits. Time stopped for a human does not count. Check remaining time before each step. On expiry, push unfinished
+work and report. Restarts grant no extra budget or retries. A lost VM costs no failed round.
+
+### The feature and its units
+
+All scopes use the same feature loop. Take unit order from the approved node and behaviour from the locked spec.
+Each AC has a unique id within the feature and belongs to one unit. Put an end-to-end AC in the first unit that can
+demonstrate it. A small feature can have one unit.
+
+1. Pick the first unit still to pass. Give a fresh builder its scope, the relevant contracts and the last failure,
+   if any. All units use the feature's branch.
+2. Give each unit its own implementation commit. Commit and push recoverable slices, evidence and later fixes as
+   needed. Keep the commits named by evidence. Never rewrite published history to get a tidier commit count.
+3. Run all gates and the AC tests of this unit and every earlier unit. An earlier regression stops this unit.
+   Future units' tests are not due yet.
+4. Once tests pass, a fresh evaluator checks the new ACs and any earlier ones the change can affect. Fix failures
+   and repeat. Advance only with passing evidence for the completed units. A blocked unit blocks its feature.
+5. After the last unit, verify the whole feature, including behaviour across units. Require current evidence for
+   every AC and list the human checks. Only then open the feature's pull request for review and wait for CI.
+   A CI fix follows the same whole-feature checks on the same pull request.
+
+The CLI computes the current unit from the graph, spec and evidence. A new unit gives the feature no extra rounds.
+A change can reopen an earlier unit. Keep valid work on later units and recheck what the fix affects.
 
 The main session can try to break the order, but gets nowhere with it:
 
@@ -171,8 +592,9 @@ The main session can try to break the order, but gets nowhere with it:
 
 The hooks are a brake, not a wall: the wall is CI.
 
-The evaluator's instructions are in its agent definition, and the main session gives it only the feature's id. Nothing
-stops the main session from adding words of its own; that is accepted.
+The evaluator's instructions are in its agent definition. The main session gives it only the feature's id. The CLI
+supplies the current unit, the ACs due and the diff in the brief. Nothing stops the main session from adding words
+of its own. That is accepted.
 
 ### What the evaluator does
 
@@ -183,7 +605,7 @@ In four build sessions with acproof the evaluator took 14 to 26% of the tokens. 
   either; it tries what they do not: other inputs, other orders of events, the running product.
 - **It does not judge everything again after a fix.** In `book-room` one AC of 19 failed, and the second round judged all
   19 again for as many tokens as the first. Here, after any change to the code:
-  1. The CLI runs every gate and AC test on the new commit. That costs no tokens.
+  1. The CLI runs every gate and every AC test due so far on the new commit. That costs no tokens.
   2. The CLI gives the evaluator the ACs that failed and the diff since its last verdicts.
   3. The evaluator judges those ACs, and any other the diff can touch. For the rest it records that the diff cannot touch
      them, and their verdicts carry over to the new commit, with the commit they were made on.
@@ -201,7 +623,8 @@ So the evaluator also starts small:
   files only when a doubt needs them, not all of them first.
 - **Few tools.** Its agent definition allows only the tools it uses, so the others are not in its context.
 
-A fault the evaluator finds becomes a test first and is fixed second, so CI goes on checking it after the merge.
+An automated regression for a fault the evaluator finds follows the same [test-first repair](#fixing-approved-behaviour)
+as a human report. If only a person can check the result, require manual verification.
 
 Two rules end a loop that gets nowhere, both as `blocked`, with the decision it needs written down:
 
@@ -213,17 +636,25 @@ touch one that got through: it leaves it failing and writes in `decisions.md` wh
 contradicts, since its last message is lost with its session. The failure comes back, the feature is `blocked` after about two
 rounds instead of five, and the draft pull request shows the reason. `/godwit:change` with one sentence corrects the test.
 
-Why not a dynamic workflow as the driver: its script sees no files or exit codes, and "done" rests on both. It was also
-missing in a Project's thread. A thin one can call the same `next` later, if needed.
+A dynamic workflow is optional. It can ask the CLI for eligible work, dispatch the named agent and return the
+result. The same checks, ordering and budgets apply with or without that workflow.
 
 ## CI and the pull request
 
-`check` is one required check on the base branch. It passes when, on the pull request merged with the base:
+Every feature pull request targets the project base. The required `check` reads the approved graph and locks from
+that base. It rejects a feature built on another open feature, any implementation changing the graph, and work
+started before its phase or shared prerequisites had landed. A branch cannot promote itself to shared or auto.
 
-1. the spec, its tests and the gates are as approved (`lock.json`), or as the pull request shows they were changed
-2. the gates pass: build, lint, unit tests
-3. the AC tests of this feature and of every finished one pass, ui-verify's measurements among them
-4. every AC has a passing verdict for this code, made on it or carried over to it; those for a person are listed
+On the pull request combined with the latest project base, `check` requires all of the following.
+
+1. The spec and AC tests match their locks or the change shown for human approval. Unit order and gates are intact.
+2. The gates pass, including build, lint, unit tests and the project's regression suite. The new regression in a
+   fix must be discovered and run, and it must keep running on later pull requests.
+3. The AC tests of every unit in this feature and of every finished feature pass, including ui-verify measurements.
+4. Each expected evaluator AC appears exactly once with a passing verdict for this code, made on it or carried
+   over to it. Reject missing, duplicate and unknown ids. Checks for a person are listed. Partial evidence fails.
+5. A fix leaves the approved graph, spec, locks, AC tests and test helpers intact. A new regression cannot replace
+   or disable an existing check. A change shows the exact differences for human approval.
 
 To stay fast with many features:
 
@@ -233,8 +664,12 @@ To stay fast with many features:
   finished features. When they do not pass together, each file runs by itself, which names the AC that fails. The feature the
   pull request builds always runs file by file.
 
-The run does not end when the pull request opens. `next` waits for every check the base branch requires, `check` and any
-the project adds, and goes on:
+A result belongs to the feature head and project base commits tested together. When the base moves, update the
+branch and require CI on the new combination before merging. A conflict needs a decision on that feature only.
+Never import an open feature branch to resolve it.
+
+Opening the pull request does not finish the feature. `next` waits for `check` and all checks required by the
+project base, including any required preview.
 
 | CI | `next` says |
 |---|---|
@@ -242,12 +677,22 @@ the project adds, and goes on:
 | failed | fix, verify, let the evaluator judge the diff, push to the same pull request |
 | failed after 3 fixes | `blocked`. The CLI counts the failed results on GitHub, so no counter is kept |
 | no result in time, or GitHub does not answer | the human's, and not counted as a failure |
-| passed | the run is over; the human merges |
+| passed | apply the approved merge policy and return to the resolver |
 
 The wait runs in the foreground, in calls shorter than the shell's time limit: a cloud VM pauses when its session is idle,
 and a background process is lost with it.
 
 Not Claude Code's own auto-fix: it needs the Claude GitHub App, knows nothing of the limit, and is not there locally.
+
+### Checking the phase together
+
+Individually passing features can still collide. For a phase or graph run with at least two ready open pull requests
+in the same group, try their heads together on the current base in a disposable worktree. Run the gates and AC tests
+of the included and already merged features. Leave the base and feature branches untouched. Push nothing.
+
+Report the commits tried and any conflict, failed check or skipped check. A combined failure needs attention even
+when each pull request passed alone. Never use this result to approve a feature, replace its own CI or unlock
+regular work. If a head or the base moves, the result applies only to the old combination.
 
 ## Previews: a plugin of its own
 
@@ -290,34 +735,48 @@ after the merge. In one with godwit and `preview` required, a deploy that fails 
 
 ## State
 
-```
-architecture.md             the project's policy (locked after the first approved spec)
-docs/features/PLAN.md       features and their dependencies
+```text
+architecture.md             project gates, quality policy and approved merge controls
+docs/features/graph.json    product, ordered phases, feature nodes and permissions
 docs/features/<id>/
-  spec.md                   ACs                                               (locked)
-  lock.json                 hashes of the spec, its tests and the gates, and what was asked to change (written by the CLI)
-  decisions.md              decision, reason, rejected option; on the branch only, until the pull request shows it
-  evidence/                 test results and verdicts, failed ones too, per commit (written by the CLI)
+  spec.md                   behaviour, contracts and ACs by unit
+  lock.json                 approval hashes for the spec, tests and gates, with any requested change
+  decisions.md              open choices on the branch until the pull request records them
+  evidence/                 test results and verdicts, including failures, by delivery, unit and commit
 ```
 
-`status <id>` says who can move a feature on:
+The graph replaces the project's feature list. Do not maintain a second editable plan. For an existing project,
+import the ids, specs, locks and evidence in a reviewed planning pull request. Regroup any old prerequisites
+explicitly. Until migration, preserve the existing single-feature path with manual merges.
+
+Keep an immutable start record and append timing events on a separate run ref in git. The start identifies
+the run, selector, approval commit and budget. Read the pinned graph and locks at that commit. Never commit a
+mutable queue, current unit, PR state or CI result into the approved graph. No later step depends on local state
+in `.git/`, a conversation or a particular VM.
+
+For follow-ups, record the kind of request, feature id, starting base and prior pull request with the delivery.
+Keep a human UI report and its review requirement on the remote record the merger checks. A builder cannot clear
+that requirement. A new delivery starts its own retry count. A push or restart within it preserves that count.
+
+`godwit graph --json` exposes the [runtime graph](#the-runtime-graph). `status` and `next` use the same selector
+and exit codes. An exit describes who can advance the selected work.
 
 | Exit | Meaning |
 |---|---|
-| 0 | done for this code |
-| 1 | the agent can move it on |
-| 2 | only a human can |
+| 0 | The selected run reached its handoff or finished. Report open reviews separately from accepted work. |
+| 1 | An automated step remains, including a CI wait, verification or authorized merge |
+| 2 | Work remains but a decision, prerequisite merge, renewed budget or recovery is needed |
 
-- Bringing the base into the branch without a conflict keeps the verdicts. After any other change to the code the tests
-  run again and the evaluator judges what the change can touch.
-- Nothing needed later lives in `.git/`, in a session or on one machine.
-- Every slice is committed and pushed. At most the slice under way is lost.
-- Every agent starts with a fresh context and reads its goal from the locked spec. The main session only follows
-  `next` and reads short results, so a compaction loses nothing that matters.
+A feature handed off for manual review can end its own run with 0. If its merge prevents further work in a graph
+run, that run continues with any eligible siblings and then exits 2. A combined failure needs attention. A clean
+update from the base can preserve evaluator verdicts. CI still runs on the new combination.
 
 ## Moving a run
 
-The state is in git, so any session, cloud or local, goes on from the last push: check the branch out and run `next <id>`.
+Every slice is committed and pushed. At most the current slice is lost. From a fresh clone, resume the original
+run by its id and selector. Fetch the start record and remote facts, confirm the approved scope and recompute the
+next step. A feature run stays inside that feature. A graph run resumes at the first unfinished eligible work.
+Never infer a new authorization from a restart.
 
 - **Cloud to terminal, with the conversation:** `claude --teleport`. It makes a copy, so the cloud session is stopped first;
   otherwise two sessions write to one branch.
@@ -325,16 +784,15 @@ The state is in git, so any session, cloud or local, goes on from the last push:
 
 ## architecture.md
 
-Filled at [setup](#setup), read by the CLI. It is plain Markdown that the CLI reads against a schema with
-[typed-markdown](https://github.com/ahmetatar/typed-markdown), so a misspelt field is an error with its line, never
-skipped in silence. It holds:
+Setup writes the project policy as Markdown. The CLI reads it against a schema with
+[typed-markdown](https://github.com/ahmetatar/typed-markdown). Misspelt fields are errors with line numbers.
+The project states its layers, gates, test roots, commands for one or many test files, how to exercise the product
+and which checks require a person. Name where ordinary regression tests can be added outside locked AC roots and
+which gate runs them. A rule a tool can check is a gate. The evaluator can block only on a cited rule.
 
-- kind of project (backend or UI), layers and what may depend on what
-- gates (build, lint, tests), test roots, how one test file is run, and if the project can, many at once
-- quality policy: a rule a tool can check is a gate. The evaluator judges the rest, and blocks only when it can cite a
-  rule; anything else is a note
-- how to start, exercise and stop the product
-- what the cloud cannot do here (VPN, internal services, special hardware), so its ACs are for a person
+Project merge controls start in observation mode. Enabling or disabling automatic merging requires a human-reviewed
+policy change on the project base. Keep this permission separate from the locked build and test commands. A feature
+branch may change neither.
 
 ## Left out until a run needs it
 
@@ -346,9 +804,17 @@ skipped in silence. It holds:
 | Hook on how the evaluator is started | its agent definition; the CLI refuses verdicts without evidence | the main session is seen steering it |
 | A way for the builder to dispute an AC test, judged by the evaluator | the rule for a failure that comes back, with the reason in `decisions.md` | wrong tests still cost many rounds |
 | Local handoff (`handoff.md`, an exit code of its own) | an AC for a person | a project has local checks too many to do by hand |
-| Several features in one run, one after another or side by side | one feature for each run, merged before the next one starts | the human takes it up |
-| Dynamic workflow | the main session follows `next` | it strays often, or a task is wide and parallel |
+| Parallel development | one driver follows the eligible order | real runs justify concurrent sessions and isolated writers |
+| Dynamic workflow | the session follows `next` | a measured run benefits from dispatching several eligible nodes |
+| Graph dashboard, impact reports and cost estimates | `godwit graph --json`, graph diffs and recorded run measurements | a real planning or review task needs them |
 | Projects | a cloud session | row 9 below shows a run does not go on after a usage limit |
+
+### Later scheduling
+
+The runtime graph can expose which nodes could start together after the same prerequisites land. Flag overlapping
+areas, shared files, services and unknown resource requirements before scheduling. A future
+`/godwit:run --graph --concurrency 3` would cap workers, isolate their checkouts, claim each node once and serialize
+merges against the latest base. Keep concurrency at one until these properties are proven. Units remain sequential.
 
 ## From acproof
 
@@ -357,11 +823,12 @@ skipped in silence. It holds:
   examples for the evaluator, the CI check, ui-verify, the backend and web stack contracts.
 - **Dropped:** iOS, the ledgers in `.git/`, the Stop hook as the loop, the extension system (`ui` and `pr` move into the
   core), `bin/`, `gh pr` (the cloud's GitHub proxy blocks GraphQL; `gh api` REST calls work).
-- **Open:** acproof-design (the locked design system) comes in with step 5 or stays out.
+- **Open:** acproof-design (the locked design system) comes in with step 8 or stays out.
 
 ## Steps
 
-Each step ends with its proof, and the next one starts after it.
+**Step 3 is the next priority.** Each step ends with its proof. Keep merges under human control while measuring
+the automatic decisions. Enabling them requires the separate proof in step 7.
 
 1. **Cloud probe.** Measure what the docs do not say (table below).
    Proof: every row has a measured answer for local and cloud, and this plan is changed where one contradicts it. The
@@ -375,22 +842,63 @@ Each step ends with its proof, and the next one starts after it.
    check that fails only in CI is fixed on the same pull request without a human.
    How long it ran, its rounds, its compactions, the tokens of the main session and of each agent per round, the evaluator's
    context at its start and end (18 and 76 thousand tokens in `book-room`), and where it went wrong are written down
-   here: they decide what step 4 adds.
-3. **The start.** The spec skill first, since its work comes back with every feature; then the spec reviewer, `preflight`, and
-   setup with the backend and web stack contracts.
-   Proof: setup runs in a repository with code and in an empty one; in both its pull request is merged and `preflight`
-   passes in the cloud. Specs with a planted fault each (a vague AC, two that contradict, a test that passes on a wrong
-   stand-in, a missing secret) are all stopped before approval. A secret removed after approval stops the run before the
-   first agent.
-4. **Hold without a human.** The rule for a failure that comes back, the builder's reason in `decisions.md` when an AC test
+   here: they decide what step 5 adds.
+3. **The approved graph and the execution loop.** Start with an approved fixture and the existing feature loop.
+   Build the graph schema and resolver, `godwit graph --json`, all three scopes, the unit loop, combined checks and merge
+   decisions in observation mode. Use the [example graph](#the-approved-graph) to prove the following.
+   - **Shared work.** Both shared pull requests can open. With one merged and one green or blocked, no run mode
+     can create a regular branch. CI refuses a premature implementation. A phase without shared work starts directly.
+   - **One feature.** After both shared merges, run authentication by itself. Its five units have separate implementation
+     commits on one branch and one pull request. Merge it, run and merge contact, then run the phase. Only the
+     catalogue remains to build.
+   - **One phase.** With shared work merged, one cloud session with the Mac off prepares three regular pull requests
+     in sequence. Any can merge first. Billing stays untouched even after all three merge.
+   - **Whole graph.** A manual review leaves independent nodes free to run. Billing waits for the last MVP merge.
+     Resume the graph after that merge and reach invoices without a new plan or duplicate work. Match the CLI's
+     actions and reasons against the runtime graph. No observation changes the base.
+   - **Quality.** Break registration in a later unit. Catch the regression before advancing. CI rejects a missing
+     unit. Block login and show the draft while other features finish. Detect both a conflict and a regression that
+     only appear in combination, without changing the branches. Record elapsed time, retries, tokens and results.
+   - **Scale.** Check all five [graph views](#keeping-a-large-graph-small) against the same full resolution.
+     With 1,000 features and just two open pull requests, measure GitHub calls and the login builder's input.
+     No per-feature calls for merged work and no unrelated specs in the brief. Filtering cannot bypass shared work.
+4. **Intent and refinement.** Implement planning, spec review, preflight, migration and setup.
+   Proof: start from intent and revise one planning pull request with twenty specs across phases. Catch an undeclared
+   reliance on another regular feature, a shared feature that needs login, contradictory ACs, a wrong stand-in and a
+   missing secret. Reject ambiguous membership, invalid unit references and an unknown merge policy. After approval
+   add two nodes in a small revision without relocking unrelated work. Set up an empty and an existing repository,
+   preserve a standalone feature, and show that a secret removed after approval stops the affected work.
+5. **Hold without a human.** The rule for a failure that comes back, the builder's reason in `decisions.md` when an AC test
    is wrong, the other two hooks, and what the runs so far showed is missing.
    Proof: a run killed in the middle is finished by a new session in a fresh clone, once in the cloud and once in a local
    terminal. A feature that cannot be built ends `blocked`, with its question in a draft pull request. A session
    that skips steps on purpose never reaches "done". A planted wrong AC test ends `blocked` before the fifth round, and the
    draft pull request says what is wrong with it.
-5. **UI.** ui-verify in the AC tests, for projects with a Figma or Penpot design: the CLI and CI run it without tokens, and
-   the evaluator measures nothing it already did. A status mod if it is still missed.
-   Proof: a sample web feature whose design mismatch is found and fixed by the run.
+   Add a node while a run is active, revise a contract and revoke merge authority. A fresh clone must respect the
+   original scope, pause affected work and honor the revocation. Expiring the budget and restarting grants no more
+   time. Recover after a lost push or merge response without duplicate branches, pull requests or merges.
+6. **Maintenance.** Implement `/godwit:fix`, extend `/godwit:change` and show follow-ups in `/godwit:status`.
+   - Fix a login bug on an open pull request, then repair a different fault after merge. Prove the first keeps its
+     pull request and the second opens one fresh pull request. Both keep the graph and locks byte-for-byte intact.
+     See the regression fail before the fix, pass after it and catch a reintroduced fault in later CI.
+   - Add duplicate email rejection to registration and revise the password rule. Preserve the other AC ids,
+     show the changed approvals and require a human merge. Reject a missing, repeated or invented verdict.
+     Show that a new login method calls for a unit on the same node, while a separate capability goes to planning.
+   - Resume a follow-up from a fresh clone. An earlier passing delivery cannot satisfy the new report. Compare
+     files touched, evaluator input and tokens with the initial implementation.
+7. **Controlled automatic merges.** Compare observed decisions with human review outcomes. Test in a disposable
+   project with explicit human enablement. Prove an authorized shared merge unlocks regular work, then complete
+   two fully authorized phases without a person between them. A manual node, absent policy, human AC, spec change,
+   unresolved decision, stale head or base, failed check, disabled project or attempted self-authorization each
+   prevents automatic merge. Show that an agent cannot invoke a privileged merge or change its own authority.
+   Repeat the maintenance proof after an automatic merge. Race a human report with a merge and account for the
+   report on either the open pull request or a new follow-up. A human UI report overrides automatic eligibility,
+   including after a restart. Leave projects in observation mode until their owners opt in.
+8. **UI and browser feedback.** Add ui-verify to the AC tests for projects with a Figma or Penpot design. The CLI
+   and CI run it without tokens. The evaluator reuses those measurements.
+   Proof: find and fix a design mismatch. Report an off-screen login button by feature id and by pull request
+   number with a screenshot. Reproduce at 390 × 844, test the fix, verify it independently and show both images
+   and the current preview. Require a human merge on an `auto` feature. A failure to reproduce cannot pass as fixed.
 
 ## Step 1: what to measure
 
