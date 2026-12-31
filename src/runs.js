@@ -8,6 +8,7 @@ import { commitEmpty, fetchBranches, messagesOf, pushCommit } from './git.js';
  *   start    { run, at, do, selector, revision }  revision: the commit of the base whose approvals the run goes by
  *   resume   { run, at, do }                      the human started it again
  *   step     { run, at, do, feature, phase, approval, change, state }  what an agent was sent to do
+ *   together { run, at, do, phase, base, heads, result, problems, notes }  open pull requests tried together
  *   stop     { run, at, do, state }               only a human can go on
  *   end      { run, at, do, state }               it did what it was started for
  */

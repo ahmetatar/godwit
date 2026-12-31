@@ -1,9 +1,9 @@
 import { EXIT, bullets, print, sleep, warn } from './core.js';
-import { changedFiles, commitOf, filesAt, forkPoint, rewritten, unmergedIn } from './git.js';
+import { changedFiles, commitOf, filesAt, forkPoint, rewritten } from './git.js';
 import { loadGraph } from './graph.js';
 import { openPull, slugOf } from './github.js';
 import { changeAt, follows, lockAt, lockProblems, lockedIds } from './lock.js';
-import { orderOf, some } from './order.js';
+import { builtOn, orderOf, some } from './order.js';
 import { FEATURES, GRAPH, branchOf, paths, requireBase, specAt } from './project.js';
 import { changeMarker } from './pull.js';
 import { passTogether, runAcs, runGates, runner } from './run.js';
@@ -83,15 +83,15 @@ export function check(project, { head, branch, part = { number: 1, of: 1 }, wait
 }
 
 /** Why the work on a feature may not have started, by the plan on the base: the pull request cannot give itself leave. */
-function orderProblems({ root, baseRef }, head, id, order) {
+function orderProblems(project, head, id, order) {
+  const { baseRef } = project;
   if (order.errors.length) return order.errors.map((e) => `the plan on ${baseRef} permits nothing: ${e}`);
   if (!order.graph.nodes.some((node) => node.id === id)) return [`it is not in the graph on ${baseRef}`];
   const lacking = order.lacking(id, head);
-  const others = unmergedIn(root, head, baseRef, branchOf('')).filter((b) => b !== branchOf(id) && commitOf(root, `origin/${b}`) !== commitOf(root, head));
   return [
     ...order.unmet(id),
     ...(lacking.length ? [`its branch does not have what comes before it: ${some(lacking)}. Merge ${baseRef} into it`] : []),
-    ...others.map((b) => `it is built on ${b}, which is not merged`),
+    ...builtOn(project, id, head).map((b) => `it is built on ${b}, which is not merged`),
   ];
 }
 

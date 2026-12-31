@@ -35,7 +35,7 @@ const FIELDS = {
     id: { rule: ID },
     title: { rule: TEXT },
     order: { rule: COUNT },
-    budget_minutes: { rule: COUNT },
+    budget_minutes: { rule: COUNT, optional: true },
     features: { rule: listOf(ID, 'feature ids') },
   },
   node: {

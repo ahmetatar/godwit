@@ -61,6 +61,10 @@ for (const [what, change, message] of refused) {
   });
 }
 
+test('a time limit is optional, for a phase and for a node', () => {
+  assert.deepEqual(errorsOf((g) => { delete g.phases[1].budget_minutes; g.nodes.invoices.budget_minutes = 500; }), []);
+});
+
 test('a node budget may be the whole of its phase', () => {
   assert.deepEqual(errorsOf((g) => { g.nodes.invoices.budget_minutes = 90; }), []);
 });

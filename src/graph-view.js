@@ -43,12 +43,13 @@ function details(project, { id, state, branch }) {
   return { units, evidence };
 }
 
+const timeOf = (phase) => (phase.budget_minutes ? `${phase.left_minutes} of ${phase.budget_minutes} minutes left` : `${phase.spent_minutes} minutes used, no limit`);
 const counts = (states) => Object.entries(states).map(([state, n]) => `${n} ${state}`).join(', ');
 
 export function printGraph({ product, revision, base, phases = [], nodes, states, decisions }) {
   print(`${product}: graph of ${short(revision)}, on base ${short(base)}`);
   if (states) {
-    print('', `All: ${counts(states)}`, ...phases.map((p) => `${p.id}: ${counts(p.states)}; ${p.left_minutes} of ${p.budget_minutes} minutes left`));
+    print('', `All: ${counts(states)}`, ...phases.map((p) => `${p.id}: ${counts(p.states)}; ${timeOf(p)}`));
     if (decisions.length) print('', 'For the human:', ...bullets(decisions.map((d) => `${d.id}: ${d.decision}`)));
     return;
   }
@@ -57,7 +58,7 @@ export function printGraph({ product, revision, base, phases = [], nodes, states
   const lines = (list) => list.flatMap((n) => [`${n.id.padEnd(width)}  ${line(n)}`, ...[...n.reasons, ...(n.decision ? [n.decision] : [])].map((r) => `  - ${r}`)]);
   if (!phases.length) print('', ...lines(nodes));
   for (const phase of phases) {
-    print('', `${phase.title} (${phase.id}): ${phase.merged} of ${phase.total} merged, ${phase.left_minutes} of ${phase.budget_minutes} minutes left`, ...lines(nodes.filter((n) => n.phase === phase.id)));
+    print('', `${phase.title} (${phase.id}): ${phase.merged} of ${phase.total} merged, ${timeOf(phase)}`, ...lines(nodes.filter((n) => n.phase === phase.id)));
   }
   for (const { units, evidence } of nodes.filter((n) => n.units)) {
     print('', 'Units:', ...bullets(units.map((u) => `${u.id}: ${u.acs.join(', ')}`)));

@@ -42,7 +42,8 @@ function api(path, { method = 'GET', body, missing, raw = false } = {}) {
 }
 
 const pull = (pr) => ({
-  number: pr.number, url: pr.html_url, body: pr.body ?? '', draft: pr.draft, head: pr.head.sha, createdAt: pr.created_at, mergeable: pr.mergeable ?? null,
+  number: pr.number, url: pr.html_url, body: pr.body ?? '', draft: pr.draft, head: pr.head.sha, base: pr.base?.ref ?? null, createdAt: pr.created_at, mergeable: pr.mergeable ?? null,
+  mergeState: pr.mergeable_state ?? null, asked: [...(pr.requested_reviewers ?? []).map((u) => u.login), ...(pr.requested_teams ?? []).map((t) => t.slug)],
 });
 
 /** The branch's open pull request, or null. */
@@ -67,6 +68,17 @@ export const pullAt = (slug, number) => pull(api(`repos/${slug}/pulls/${number}`
 
 export const createPull = (slug, { title, body, branch, base, draft }) => pull(api(`repos/${slug}/pulls`, { method: 'POST', body: { title, body, head: branch, base, draft } }));
 export const updatePull = (slug, number, change) => pull(api(`repos/${slug}/pulls/${number}`, { method: 'PATCH', body: change }));
+
+/**
+ * What people said on a pull request: who wants a change last of all they said, and how many comments its code has. REST
+ * does not tell whether a comment is settled.
+ */
+export function reviewsOf(slug, number) {
+  const reviews = api(`repos/${slug}/pulls/${number}/reviews?per_page=${PAGE}`);
+  const last = new Map(reviews.filter((r) => r.state !== 'COMMENTED').map((r) => [r.user?.login ?? 'someone', r.state]));
+  const comments = api(`repos/${slug}/pulls/${number}/comments?per_page=${PAGE}`).length;
+  return { wantChanges: [...last].filter(([, state]) => state === 'CHANGES_REQUESTED').map(([login]) => login), comments, isWhole: reviews.length < PAGE };
+}
 
 /** The checks a merge into the base needs, godwit's own always among them. */
 export function requiredChecks(slug, base) {

@@ -16,7 +16,7 @@ import { openProject, paths, requireBase, requireId } from './project.js';
 import { showPull } from './pull.js';
 import { resolveGraph } from './resolve.js';
 import { runAcs, runGates, runner } from './run.js';
-import { GRAPH_SCOPE, isScope, runStep, scopeStatus, startRun } from './scope.js';
+import { GRAPH_SCOPE, isScope, runStep, runTogether, scopeStatus, startRun } from './scope.js';
 import { stateAt } from './state.js';
 
 /** How long one `godwit wait` call lasts: less than the longest Bash call, 10 minutes. */
@@ -142,6 +142,16 @@ const COMMANDS = {
         step = nextStep(project, id);
       }
       return show(id, step);
+    },
+  },
+  together: {
+    usage: 'godwit together <phase> | --graph',
+    summary: 'Try the run\'s pull requests that are ready together, in a checkout that is thrown away',
+    options: { graph: { type: 'boolean' } },
+    run({ cwd, positionals, values }) {
+      const results = runTogether(openProject(cwd), selectorOf(positionals, values, this.usage));
+      print('', ...(results.length ? results.flatMap((r) => [`${Object.keys(r.heads).join(', ')}: ${r.result}`, ...bullets([...r.problems, ...r.notes])]) : ['Nothing to try together.']));
+      return results.some((r) => r.result === 'failed') ? EXIT.AGENT : EXIT.DONE;
     },
   },
   check: {

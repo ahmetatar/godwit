@@ -2,11 +2,13 @@ import { EXIT, GodwitError, bullets, short } from './core.js';
 import { commitOf, currentBranch, dirtyPaths, fetchBranches, isAncestor } from './git.js';
 import { loadGraph } from './graph.js';
 import { lockAt } from './lock.js';
+import { mergeDecision, showDecision } from './merge.js';
 import { nextStep } from './next.js';
 import { orderOf } from './order.js';
 import { branchOf, specAt } from './project.js';
 import { resolve } from './resolve.js';
 import { LONGEST_STEP, addEvent, inPhase, lastRun, minutesOf, newRun, readLog } from './runs.js';
+import { tryTogether } from './together.js';
 
 /**
  * A run: one feature, one phase or the whole graph, as it was approved when the human started it. It takes one feature at a
@@ -48,8 +50,8 @@ function changesOf(project, run, pinned, live, id) {
   ];
 }
 
-/** Why a feature has no time left, or null. The lower limit counts when it was changed since the start. */
-function timeUp(project, { graph: live, finished }, pinned, log, id) {
+/** Why a feature has no time left, or null; without a limit in the graph it always has. The lower limit counts when it was changed since the start. */
+export function timeUp(project, { graph: live, finished }, pinned, log, id) {
   const both = (pick) => Math.min(...[pinned, live].map(pick).filter((n) => n !== undefined));
   const node = (graph) => graph.nodes.find((n) => n.id === id);
   const own = both((graph) => node(graph)?.budget_minutes);
@@ -108,14 +110,69 @@ function stepAmong(project, run, pinned, log) {
     if (step.code === EXIT.DONE) (step.pull ? reviews.push({ id, url: step.pull.url }) : merged.push(id));
     else held.push({ id, reasons: step.reasons, steps: step.steps });
   }
+  const { due, tried } = groupsOf(project, order, log, reviews.map((r) => r.id));
+  const inTime = due.filter(({ heads }) => !Object.keys(heads).every((id) => timeUp(project, order, pinned, log, id)));
+  if (inTime.length) {
+    const names = inTime.map((g) => Object.keys(g.heads).join(', '));
+    return { state: 'together', code: EXIT.AGENT, phase: inTime[0].phase, reasons: names.map((n) => `ready, and not tried together yet: ${n}`), steps: [`godwit together ${run.selector}   (with a Bash timeout of 600000 ms)`] };
+  }
+  const clashes = tried.filter((t) => t.result === 'failed');
   const steps = [...new Set([...reviews.map((r) => `Read and merge ${r.url} (${r.id})`), ...held.flatMap((h) => h.steps)])];
   const reasons = [
     ...(merged.length ? [`merged: ${merged.join(', ')}`] : []),
     ...(reviews.length ? [`ready for review: ${reviews.map((r) => r.id).join(', ')}`] : []),
+    ...tried.flatMap((t) => [`tried together: ${Object.keys(t.heads).join(', ')}: ${t.result}`, ...t.problems, ...t.notes]),
+    ...due.map((g) => `not tried together, for want of time: ${Object.keys(g.heads).join(', ')}`),
     ...held.flatMap((h) => h.reasons.map((r) => `${h.id}: ${r}`)),
   ];
-  if (!held.length) return { state: 'done', code: EXIT.DONE, reasons, steps };
-  return human('needs-you', reasons, [...steps, `Then go on: /godwit:run ${run.selector}`]);
+  const ready = reviews.map((r) => r.id);
+  if (!held.length && !clashes.length) return { state: 'done', code: EXIT.DONE, reasons, steps, ready };
+  return human('needs-you', reasons, [
+    ...clashes.map((t) => `${Object.keys(t.heads).join(', ')} do not fit together. Merge one; the other then has to be put right on the new base`),
+    ...steps,
+    `Then go on: /godwit:run ${run.selector}`,
+  ], { ready });
+}
+
+/**
+ * The groups of pull requests to try together: those of a phase that are ready, the shared ones and the others apart. A
+ * result counts for the very commits it was made on. due: not tried yet, as { phase, heads }; tried: the results.
+ */
+function groupsOf({ root, baseRef }, { graph }, log, ready) {
+  const base = commitOf(root, baseRef);
+  const groups = graph.phases.flatMap(({ id: phase }) => ['shared', 'feature'].map((kind) => ({
+    phase, heads: Object.fromEntries(graph.nodes.filter((n) => n.phase === phase && n.kind === kind && ready.includes(n.id)).map((n) => [n.id, commitOf(root, `origin/${branchOf(n.id)}`)])),
+  }))).filter((g) => Object.keys(g.heads).length > 1);
+  const same = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([id, sha]) => b[id] === sha);
+  const found = groups.map((g) => ({ ...g, event: log.findLast((e) => e.do === 'together' && e.base === base && same(g.heads, e.heads)) }));
+  return { due: found.filter((g) => !g.event).map(({ phase, heads }) => ({ phase, heads })), tried: found.filter((g) => g.event).map((g) => g.event) };
+}
+
+/** Tries each group of a run's pull requests that is ready and was not tried yet, and records what came of it. */
+export function runTogether(project, selector) {
+  const log = readLog(project);
+  const run = lastRun(log, selector);
+  if (!run) throw new GodwitError(`No run was started with ${selector}.`, EXIT.HUMAN);
+  const ids = selected(pinnedGraph(project, run), selector);
+  const { shown, order } = resolve(project);
+  const ready = shown.nodes.filter((n) => ids.includes(n.id) && n.state === 'awaiting_review').map((n) => n.id);
+  const { due } = groupsOf(project, order, log, ready);
+  const base = commitOf(project.root, project.baseRef);
+  return due.map(({ phase, heads }) => {
+    const found = tryTogether(project, heads, [...order.finished]);
+    addEvent(project, { run: run.run, do: 'together', phase, base, heads, ...found });
+    return { heads, ...found };
+  });
+}
+
+/** Writes on each pull request that is ready whether it would merge by itself. Returns a line for each. */
+function observe(project, pinned, log, ready) {
+  const order = orderOf(project);
+  return ready.map((id) => {
+    const decision = mergeDecision(project, id, { order, pinned, log, time: timeUp(project, order, pinned, log, id) });
+    showDecision(project, decision);
+    return `${id} would ${decision.would ? 'merge by itself; godwit only observes, so you merge it' : `not merge by itself: ${decision.reasons.join('; ')}`}`;
+  });
 }
 
 /** The step a run needs now, recorded with its time. */
@@ -125,14 +182,17 @@ export function runStep(project, selector) {
   if (!run) return human('not-started', ['no run was started with this'], [`Start it: /godwit:run ${selector}`]);
   const pinned = pinnedGraph(project, run);
   const isOne = isFeature(pinned, selector);
-  const step = isOne ? { ...stepOf(project, run, pinned, log, selector), feature: selector } : stepAmong(project, run, pinned, log);
+  let step = isOne ? { ...stepOf(project, run, pinned, log, selector), feature: selector } : stepAmong(project, run, pinned, log);
   if (step.state === 'offline') return step;
   if (step.code === EXIT.AGENT) {
     const { graph, finished } = orderOf(project);
-    const { feature } = step;
-    const { phase } = graph.nodes.find((n) => n.id === feature);
-    addEvent(project, { run: run.run, do: 'step', feature, phase, approval: lockAt(project, project.baseRef, feature).hash, change: finished.has(feature), state: step.state });
+    const { feature, state } = step;
+    const phase = step.phase ?? graph.nodes.find((n) => n.id === feature).phase;
+    const work = feature ? { feature, approval: lockAt(project, project.baseRef, feature).hash, change: finished.has(feature) } : { change: false };
+    addEvent(project, { run: run.run, do: 'step', phase, ...work, state });
   } else {
+    const ready = isOne ? (step.code === EXIT.DONE && step.pull ? [selector] : []) : step.ready;
+    step = { ...step, reasons: [...step.reasons, ...observe(project, pinned, log, ready ?? [])] };
     const kind = step.code === EXIT.DONE ? 'end' : 'stop';
     if (run.events.at(-1).do !== kind) addEvent(project, { run: run.run, do: kind, state: step.state });
   }
@@ -182,7 +242,7 @@ export function startRun(project, selector, anew) {
     `${isResumed ? 'Goes on with' : 'Started'} run ${run.run} of ${selector}, by what was approved at ${short(run.revision)}.`,
     ...bullets([
       `features: ${ids.join(', ')}`,
-      ...graph.phases.filter((p) => nodes.some((n) => n.phase === p.id)).map((p) => `time for phase ${p.id}: ${p.budget_minutes} minutes, ${Math.floor(minutesOf(log, inPhase(p.id)))} of them used`),
+      ...graph.phases.filter((p) => nodes.some((n) => n.phase === p.id)).map((p) => `time for phase ${p.id}: ${p.budget_minutes ? `${p.budget_minutes} minutes` : 'no limit'}, ${Math.floor(minutesOf(log, inPhase(p.id)))} used`),
       `each pull request is merged by a human${people.length ? `; these have ACs only a person can check: ${people.join(', ')}` : ''}`,
       ...(isBusy ? [`a session took a step of ${recent.feature} at ${recent.at} and has not come back. Two sessions on one feature undo each other's work: make sure that one is over`] : []),
     ]),

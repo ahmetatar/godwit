@@ -1,5 +1,6 @@
-import { commitOf, forkPoint } from './git.js';
+import { commitOf, forkPoint, unmergedIn } from './git.js';
 import { loadGraph } from './graph.js';
+import { branchOf } from './project.js';
 import { finishedAt } from './state.js';
 
 /**
@@ -36,6 +37,10 @@ export function orderOf(project) {
     },
   };
 }
+
+/** The other features' branches that `ref` was built on and that are not merged. */
+export const builtOn = ({ root, baseRef }, id, ref) => unmergedIn(root, ref, baseRef, branchOf(''))
+  .filter((b) => b !== branchOf(id) && commitOf(root, `origin/${b}`) !== commitOf(root, ref));
 
 /** For a feature and what is finished: the groups of work that come before it and are not whole, as { first, ids }. */
 function prerequisites({ phases, nodes }) {

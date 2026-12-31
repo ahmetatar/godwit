@@ -21,7 +21,7 @@ if (api !== 'api') fail('only gh api works in the cloud');
 if (hub.down) fail(hub.down);
 
 const tip = (branch) => execFileSync('git', ['--git-dir', process.env.FAKE_ORIGIN, 'rev-parse', branch], { encoding: 'utf8' }).trim();
-const shown = (p) => ({ mergeable: true, ...p, html_url: `https://hub/pull/${p.number}`, head: { sha: tip(p.branch) } });
+const shown = (p) => ({ mergeable: true, mergeable_state: 'clean', requested_reviewers: [], requested_teams: [], ...p, base: { ref: p.base }, html_url: `https://hub/pull/${p.number}`, head: { sha: tip(p.branch) } });
 const route = path.replace('repos/acme/shop/', '');
 let m;
 if (method === 'POST' && route === 'pulls') {
@@ -36,6 +36,7 @@ if ((m = route.match(/^pulls\/(\d+)$/))) {
   if (method === 'PATCH') Object.assign(pull, JSON.parse(readFileSync(0, 'utf8')));
   answer(shown(pull));
 }
+if ((m = route.match(/^pulls\/(\d+)\/(reviews|comments)\?per_page=100$/))) answer(hub[m[2]]?.[m[1]] ?? []);
 if ((m = route.match(/^pulls\?state=open&head=acme:(.*)$/))) answer(hub.pulls.filter((p) => p.state === 'open' && p.branch === decodeURIComponent(m[1])).map(shown));
 if ((m = route.match(/^pulls\?state=open&per_page=(\d+)&page=(\d+)$/))) {
   const [size, page] = [Number(m[1]), Number(m[2])];

@@ -32,6 +32,7 @@ export const SCHEMAS = {
     sections: sections({
       Checks: fields({
         Base: token({ example: 'main' }),
+        Prepare: command({ example: 'npm ci' }).optional(),
         Build: command({ example: 'npm run build' }).optional(),
         Lint: command({ example: 'npm run lint' }).optional(),
         'Unit tests': command({ example: 'npm test' }).optional(),
@@ -98,7 +99,7 @@ export function parseArchitecture(source) {
   if (!/\{(path|name|stem)\}/.test(oneFile)) errors.push('Checks: One test file must hold {path}, {name} or {stem}, where the test file goes');
   const manyFiles = c['Many test files'] ?? null;
   if (manyFiles && !manyFiles.includes('{paths}')) errors.push('Checks: Many test files must hold {paths}, where the test files go');
-  return { errors, base: c.Base, gates, testRoots, oneFile, manyFiles, product: value.Product.md, policy: value['Quality policy'].md };
+  return { errors, base: c.Base, prepare: c.Prepare ?? null, gates, testRoots, oneFile, manyFiles, product: value.Product.md, policy: value['Quality policy'].md };
 }
 
 /** The same specs are read again and again within one command, a thousand of them in a large graph. */

@@ -109,6 +109,44 @@ function withShortcuts(p) {
       const commit = p.git('commit-tree', p.git('hash-object', '-w', '-t', 'tree', '/dev/null'), ...(parent ? ['-p', parent] : []), '-m', JSON.stringify({ at, ...event }));
       p.git('push', '-q', 'origin', `${commit}:refs/heads/godwit/runs`);
     },
+    /** Takes the steps of a run as the driver and its agents would, until it stops. worked: the features it worked on. */
+    drive(...selector) {
+      const worked = new Set();
+      for (let i = 0; i < 40; i += 1) {
+        const r = p.godwit(['next', ...selector]);
+        if (r.code !== 1) return { worked: [...worked], ...r };
+        const [, id, state] = r.out.match(/^(\S+): (\S+)$/m);
+        const unit = Number(r.out.match(/^unit \S+, (\d+) of/m)?.[1] ?? 1);
+        const commands = [...r.out.matchAll(/^\d\. git (.*)$/gm)].map((m) => m[1].split(' '));
+        if (state === 'together') p.together = p.godwit(['together', ...selector]);
+        else worked.add(id);
+        if (commands.length) commands.forEach((c) => p.git(...c));
+        else if (state === 'unbuilt') {
+          p.unit(id, unit);
+          p.godwit(['verify', id]);
+        } else if (state === 'unjudged') p.judge(id, unit);
+        else if (state === 'passed') p.godwit(['pr', id]);
+        else if (state === 'waiting-for-ci') p.ci('success');
+        else if (state !== 'together') throw new Error(`the driver does not know ${r.out}`);
+      }
+      throw new Error('the run does not end');
+    },
+    /** Changes files on origin's main, whatever branch is checked out. */
+    onMain(change) {
+      const back = p.git('symbolic-ref', '--short', 'HEAD');
+      p.git('switch', '-q', 'main');
+      p.git('pull', '-q', '--ff-only', 'origin', 'main');
+      change();
+      p.commit('Approve');
+      p.git('push', '-q', 'origin', 'main');
+      p.git('switch', '-q', back);
+    },
+    /** Changes graph.json in the working tree. */
+    regraph(change) {
+      const graph = JSON.parse(p.read('docs/features/graph.json'));
+      change(graph);
+      p.write('docs/features/graph.json', JSON.stringify(graph, null, 2));
+    },
     runs: () => p.git('log', '--reverse', '--format=%B', 'origin/godwit/runs').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
     /** `id: state` of every node, in the graph's order. */
     states: () => p.graph().nodes.map((n) => `${n.id}: ${n.state}`),

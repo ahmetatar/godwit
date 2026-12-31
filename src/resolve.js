@@ -73,7 +73,8 @@ export function resolve(project) {
   const phases = graph.phases.map(({ features, ...phase }) => {
     const merged = features.filter((id) => finished.has(id)).length;
     const spent_minutes = Math.floor(minutesOf(log, inPhase(phase.id)));
-    return { ...phase, spent_minutes, left_minutes: Math.max(phase.budget_minutes - spent_minutes, 0), total: features.length, merged, accepted: merged === features.length };
+    const limit = phase.budget_minutes ?? null;
+    return { ...phase, budget_minutes: limit, spent_minutes, left_minutes: limit && Math.max(limit - spent_minutes, 0), total: features.length, merged, accepted: merged === features.length };
   });
   const shown = { product: graph.product, revision: lastTouching(root, baseRef, GRAPH), base: commitOf(root, baseRef), phases, nodes };
   return { shown, order };

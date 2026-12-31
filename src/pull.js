@@ -77,12 +77,12 @@ function decisions(project, id) {
  * The choices the pull request shows: those in decisions.md, and those that were in it when it was taken out. A change of
  * the spec put back the ones it left standing, so older ones do not count after it.
  */
-export function decisionsAt(project, id) {
+export function decisionsAt(project, id, ref = 'HEAD') {
   const { root, baseRef } = project;
   const path = paths(id).decisions;
-  const from = changeAt(project, 'HEAD', id)?.commit ?? forkPoint(root, baseRef, 'HEAD');
-  const texts = [...commitsRemoving(root, from, 'HEAD', path).map((sha) => `${sha}^`), 'HEAD']
-    .map((ref) => readAt(root, ref, path)?.replace(/^# .*\n/, '').trim())
+  const from = changeAt(project, ref, id)?.commit ?? forkPoint(root, baseRef, ref);
+  const texts = [...commitsRemoving(root, from, ref, path).map((sha) => `${sha}^`), ref]
+    .map((at) => readAt(root, at, path)?.replace(/^# .*\n/, '').trim())
     .filter(Boolean);
   return texts.filter((text, i) => !texts.slice(i + 1).some((later) => later.includes(text))).join('\n');
 }

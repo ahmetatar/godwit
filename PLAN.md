@@ -39,6 +39,7 @@ for the projects that use it.
 | Keep three agents. The builder runs on Sonnet, the spec reviewer and evaluator on Opus. The human opens the planning session on Opus. | human |
 | Agent definitions set the models. The driver supplies no model override. | design |
 | A feature stops after 5 failed rounds or a fourth CI failure. Revisit the limits using measured runs. | design |
+| A time budget is optional. The runs of a phase share it, and starting again gives no more. | human |
 | Hooks enforce rules. CI checks them again and runs every finished feature's tests. | human |
 | Setup supports existing and empty repositories. Pull request previews remain a separate plugin. | human |
 | No `bin/` directory. The SessionStart hook puts the CLI's directory on the PATH. The npm name `godwit` is taken, so publishing needs a scoped name. | design |
@@ -239,7 +240,8 @@ and ACs. A unit id is local to its feature.
 - `kind` is `shared` or `feature`. Lower `priority` goes first among eligible nodes, with phase list position as the
   tie-breaker. Priority grants no permission to cross a phase or shared boundary.
 - `areas` describe likely overlap. Optional `resources` name services for preflight, never credentials. Later
-  scheduling can use both. An optional node `budget_minutes` can tighten the phase limit.
+  scheduling can use both. `budget_minutes` is optional on a phase and on a node, where it can
+  only tighten the phase limit. Without one a run has no time limit, and the time it took is still recorded.
 - `merge_policy` is `manual` or `auto`. Omission means `manual`, as for contact above. A shared node gets no
   special merge permission.
 

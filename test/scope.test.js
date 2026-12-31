@@ -3,56 +3,23 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { join } from 'node:path';
 import { example, makeGraphProject } from './graph-project.js';
 
-const GRAPH = 'docs/features/graph.json';
-
 let p;
 beforeEach(() => { p = makeGraphProject(); });
 afterEach(() => p.cleanup());
 
-/** Takes the steps of a run as the driver and its agents would, until it stops. Returns the features it worked on. */
-function drive(...selector) {
-  const worked = [];
-  for (let i = 0; i < 40; i += 1) {
-    const r = p.godwit(['next', ...selector]);
-    if (r.code !== 1) return { worked: [...new Set(worked)], code: r.code, out: r.out, err: r.err };
-    const [, id, state] = r.out.match(/^(\S+): (\S+)$/m);
-    worked.push(id);
-    const unit = Number(r.out.match(/^unit \S+, (\d+) of/m)?.[1] ?? 1);
-    const commands = [...r.out.matchAll(/^\d\. git (.*)$/gm)].map((m) => m[1].split(' '));
-    if (commands.length) commands.forEach((c) => p.git(...c));
-    else if (state === 'unbuilt') { p.unit(id, unit); p.godwit(['verify', id]); }
-    else if (state === 'unjudged') p.judge(id, unit);
-    else if (state === 'passed') p.godwit(['pr', id]);
-    else if (state === 'waiting-for-ci') p.ci('success');
-    else throw new Error(`the driver does not know ${r.out}`);
-  }
-  throw new Error('the run does not end');
-}
+const drive = (...selector) => p.drive(...selector);
+const onMain = (change) => p.onMain(change);
 const started = (...args) => {
   const r = p.godwit(['start', ...args]);
   assert.equal(r.code, 0, r.err);
   return r.out;
 };
-/** Changes files on origin's main, whatever branch is checked out. */
-function onMain(change) {
-  const back = p.git('symbolic-ref', '--short', 'HEAD');
-  p.git('switch', '-q', 'main');
-  p.git('pull', '-q', '--ff-only', 'origin', 'main');
-  change();
-  p.commit('Approve');
-  p.git('push', '-q', 'origin', 'main');
-  p.git('switch', '-q', back);
-}
-const regraph = (change) => {
-  const graph = JSON.parse(p.read(GRAPH));
-  change(graph);
-  p.write(GRAPH, JSON.stringify(graph, null, 2));
-};
+const regraph = (change) => p.regraph(change);
 
 test('a phase stops for its shared work, goes on after the merge in the same run, and does not touch the next phase', () => {
   p.land('settings');
   assert.equal(p.turn('mvp'), 'mvp: not-started 2');
-  assert.match(started('mvp'), /^Started run \w+ of mvp[\s\S]*- features: settings, design-system, authentication, public-catalog, contact\n- time for phase mvp: 240 minutes, 0 of them used\n- each pull request is merged by a human\n$/);
+  assert.match(started('mvp'), /^Started run \w+ of mvp[\s\S]*- features: settings, design-system, authentication, public-catalog, contact\n- time for phase mvp: 240 minutes, 0 used\n- each pull request is merged by a human\n$/);
   const first = drive('mvp');
   assert.deepEqual([first.worked, first.code], [['design-system'], 2]);
   assert.match(first.out, /^mvp: needs-you\n- merged: settings\n- ready for review: design-system\n- authentication: shared work comes first[\s\S]*1\. Read and merge https:\/\/hub\/pull\/1 \(design-system\)\n2\. Then go on: \/godwit:run mvp\n/);
@@ -164,6 +131,11 @@ test('the time of a phase is one for all its runs; starting again gives no more,
   onMain(() => regraph((g) => { g.phases[0].budget_minutes = 300; }));
   assert.equal(p.turn('contact'), 'contact: out-of-time 2'); // the run was started on 240
   started('contact', '--new');
+  assert.equal(p.turn('contact'), 'contact: unbuilt 1');
+  onMain(() => regraph((g) => { delete g.phases[0].budget_minutes; }));
+  for (let i = 0; i < 4; i += 1) p.log(700 - i * 60, { run: 'older', do: 'step', feature: 'authentication', phase: 'mvp', change: false });
+  assert.equal(p.turn('contact'), 'contact: out-of-time 2');
+  assert.match(started('contact', '--new'), /time for phase mvp: no limit, 48\d used/);
   assert.equal(p.turn('contact'), 'contact: unbuilt 1');
   onMain(() => regraph((g) => { g.nodes.contact.budget_minutes = 1; }));
   p.log(30, { run: 'old', do: 'step', feature: 'contact', phase: 'mvp', change: false });
