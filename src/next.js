@@ -2,8 +2,9 @@ import { EXIT, GodwitError, short } from './core.js';
 import { commitOf, commitsTouching, currentBranch, dirtyPaths, fetchOrigin, forkPoint, git, isAncestor, readAt } from './git.js';
 import { checksOn, openPull, requiredChecks, slugOf } from './github.js';
 import { follows, lockAt } from './lock.js';
-import { branchOf, paths, planAt } from './project.js';
-import { MAX_ROUNDS, isFinished, stateAt } from './state.js';
+import { orderOf, some } from './order.js';
+import { branchOf, paths } from './project.js';
+import { MAX_ROUNDS, stateAt } from './state.js';
 
 /** How often a pull request whose checks fail is sent back to the builder. */
 export const MAX_CI_FIXES = 3;
@@ -26,15 +27,15 @@ export function nextStep(project, id) {
   const offline = fetchOrigin(root, base, branch);
   if (offline) return human('offline', [offline], ['The approvals and the pull request are on origin: bring it back, then ask again.']);
 
-  // the start: approved, and everything it depends on merged
-  const feature = planAt(project, baseRef).features.find((f) => f.id === id);
-  if (!feature) return human('unplanned', [`${id} is not in the plan on ${baseRef}`], ['Add it to the plan and merge that.']);
+  // the start: approved, and everything that comes before it merged
+  const order = orderOf(project);
+  if (order.errors.length) return human('unapproved', order.errors, ['Merge a pull request with the graph and every spec and lock.json it needs: merging approves them.']);
+  if (!order.graph.nodes.some((node) => node.id === id)) return human('unplanned', [`${id} is not a feature of the graph on ${baseRef}`], ['Add it to the graph and merge that.']);
   const approved = lockAt(project, baseRef, id);
-  if (!approved) return human('unapproved', [`${paths(id).lock} is not on ${baseRef}`], ['Merge the pull request that holds the spec and its lock.json: merging approves it.']);
   const changed = [branch, `origin/${branch}`].some((b) => lockAt(project, b, id)?.change?.from === approved.hash);
-  if (isFinished(project, baseRef, id) && !changed) return { state: 'merged', code: EXIT.DONE, reasons: [], steps: [] };
-  const waiting = feature.depends.filter((d) => !isFinished(project, baseRef, d));
-  if (waiting.length) return human('waiting', waiting.map((d) => `${id} depends on ${d}, which is not merged`), ['Build and merge them first.']);
+  if (order.finished.has(id) && !changed) return { state: 'merged', code: EXIT.DONE, reasons: [], steps: [] };
+  const waiting = order.unmet(id);
+  if (waiting.length) return human('waiting', waiting, ['Build and merge them first.']);
 
   // the branch
   if (currentBranch(root) !== branch) {
@@ -47,7 +48,7 @@ export function nextStep(project, id) {
   if (dirty.length) return agent('uncommitted', [`uncommitted: ${some(dirty)}`], [`Commit it (or remove what does not belong), then: git push origin HEAD:refs/heads/${branch}`]);
   const remote = commitOf(root, `origin/${branch}`);
   if (remote && !isAncestor(root, remote, 'HEAD')) return agent('behind', [`origin/${branch} has commits this branch does not`], [`git merge --no-edit origin/${branch}`]);
-  return deliveryStep(project, id, 'HEAD', approved);
+  return deliveryStep(project, id, 'HEAD', order);
 }
 
 /** What deliveryStep asks GitHub, for one feature. */
@@ -61,11 +62,15 @@ const human = (state, reasons, steps, more) => ({ state, code: EXIT.HUMAN, reaso
 
 /**
  * The one step the work on a feature's branch needs, by the commit `ref`: from the build to the pull request.
+ * @param {object} order what orderOf found
  * @param {() => { slug: string, pullOf: Function, required: Function }} hub asked only once the work here has passed or is blocked
  */
-export function deliveryStep(project, id, ref, approved, hub = () => live(project)) {
+export function deliveryStep(project, id, ref, order, hub = () => live(project)) {
   const { root, baseRef } = project;
   const branch = branchOf(id);
+  const approved = lockAt(project, baseRef, id);
+  const lacking = order.lacking(id, ref);
+  if (lacking.length) return agent('outdated', [`the branch does not have what comes before it: ${some(lacking)}`], [`git merge --no-edit ${baseRef}`]);
   if (!follows(lockAt(project, ref, id), approved)) {
     if (!isAncestor(root, baseRef, ref)) return agent('outdated', [`${baseRef} has another approval of ${id}`], [`git merge --no-edit ${baseRef}`]);
     return agent('broken', [`${paths(id).lock} is not the approved one`], [restore(root, baseRef, [paths(id).lock]), commitRestored]);
@@ -154,8 +159,6 @@ function failedInCi(project, id, ref, slug, names) {
     })
     .filter((sha) => checksOn(slug, sha, names).some((c) => c.state === 'failed')).length;
 }
-
-export const some = (list, max = 5) => list.slice(0, max).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '');
 
 export function requireBranch(project, id) {
   const branch = branchOf(id);

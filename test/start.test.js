@@ -40,7 +40,7 @@ test('every result is committed and pushed by the CLI', () => {
   assert.equal(p.git('ls-remote', 'origin', 'feature/orders').split('\t')[0], p.git('rev-parse', 'HEAD'));
 });
 
-test('a feature waits for the ones it depends on to be merged', () => {
+test('a feature waits for the shared work to be merged', () => {
   p.approve('orders');
   p.approve('refunds');
   assert.equal(p.status('refunds'), 'waiting 2');

@@ -143,6 +143,9 @@ export function fetchBranches(root, base, prefix) {
 /** The names of origin's branches below `prefix`, as they were last fetched. */
 export const branchesOf = (root, prefix) => lines(git(root, 'for-each-ref', '--format=%(refname:lstrip=3)', `refs/remotes/origin/${prefix}`));
 
+/** Those of them that a commit was built on and the base does not have. */
+export const unmergedIn = (root, ref, baseRef, prefix) => lines(git(root, 'for-each-ref', '--format=%(refname:lstrip=3)', '--merged', ref, '--no-merged', baseRef, `refs/remotes/origin/${prefix}`));
+
 /** The last commit up to `ref` that touched a file. */
 export const lastTouching = (root, ref, path) => git(root, 'log', '-1', '--format=%H', ref, '--', path);
 

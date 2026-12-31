@@ -26,7 +26,7 @@ test('a green pull request of shared work opens nothing, nor does a branch made 
   assert.equal(settings.decision, 'Read and merge https://hub/pull/1');
   const contact = node('contact');
   assert.deepEqual([contact.state, contact.branch, contact.next_action, contact.can_start], ['waiting', 'feature/contact', null, false]);
-  assert.deepEqual(contact.reasons, ['shared work comes first, and this is not merged: settings']);
+  assert.deepEqual(contact.reasons, ['shared work comes first, and these are not merged: settings']);
 });
 
 test('a node follows its branch from the build to a fix, whatever branch is checked out', () => {

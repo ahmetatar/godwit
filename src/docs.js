@@ -3,11 +3,10 @@ import * as tmd from '../vendor/typed-markdown/typed-markdown.mjs';
 /**
  * The Markdown files godwit reads, each against a schema: what the schema does not explain is an error with its line.
  *   architecture  architecture.md
- *   plan          docs/features/PLAN.md
  *   spec          docs/features/<id>/spec.md
  */
 
-const { doc, sections, section, heading, repeat, fields, token, refs, oneOf, command, paths, text, prose, steps } = tmd;
+const { doc, sections, section, heading, repeat, fields, token, oneOf, command, paths, text, prose, steps } = tmd;
 
 export const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const FEATURE_ID = { pattern: ID_PATTERN, example: 'orders' };
@@ -44,18 +43,6 @@ export const SCHEMAS = {
       'Quality policy': prose({ example: '- Every query to the database goes through `src/db/`.' }),
     }),
   }),
-  plan: doc({
-    title: text({ example: 'Plan' }),
-    sections: sections({
-      Intent: prose({ example: 'A small HTTP API for our shop\'s orders.' }),
-      Features: repeat(section({
-        heading: heading(3, { id: token(FEATURE_ID), title: text({ example: 'Look up an order' }) }),
-        fields: fields({ Depends: refs('plan', { example: ['orders'] }) }).optional(),
-        body: prose({ example: 'GET /orders/:id returns the order, 404 for an unknown id.' }),
-        example: { id: 'create-order', title: 'Create an order', Depends: ['orders'], body: 'POST /orders stores the order and returns it with its id.' },
-      })),
-    }),
-  }),
   spec: doc({
     title: text({ example: 'Look up an order' }),
     sections: sections({
@@ -67,7 +54,7 @@ export const SCHEMAS = {
       'Acceptance criteria': repeat(section({
         heading: heading(3, { id: token(AC_ID), title: text({ example: 'A known order is returned' }) }),
         fields: fields({
-          Unit: token({ pattern: ID_PATTERN, example: 'lookup' }).optional(),
+          Unit: token({ pattern: ID_PATTERN, example: 'lookup' }),
           Check: oneOf(['test', 'property', 'evaluator', 'person']),
           Tests: paths({ example: ['test/acceptance/orders/find.test.js'] }).optional(),
           Inputs: text({ example: '1 to 30 orders, quantities 0 to 1000' }).optional(),
@@ -79,6 +66,7 @@ export const SCHEMAS = {
         example: {
           id: 'AC-01',
           title: 'A known order is returned',
+          Unit: 'lookup',
           Check: 'test',
           Tests: ['test/acceptance/orders/find.test.js'],
           Example: 'order 1001 gives 200 with its 2 lines',
@@ -113,34 +101,13 @@ export function parseArchitecture(source) {
   return { errors, base: c.Base, gates, testRoots, oneFile, manyFiles, product: value.Product.md, policy: value['Quality policy'].md };
 }
 
-export function parsePlan(source) {
-  const { value, errors } = read('plan', source);
-  if (errors.length) return { errors };
-  const features = value.Features.map((f) => ({ id: f.id, title: f.title.plain, depends: f.Depends ?? [] }));
-  const ids = new Set(features.map((f) => f.id));
-  for (const f of features) {
-    for (const d of f.depends) if (!ids.has(d)) errors.push(`${f.id} depends on ${d}, which is not in the plan`);
-    if (reaches(features, f.id, f.id)) errors.push(`${f.id} depends on itself, directly or through others`);
-  }
-  return { errors, features };
-}
-
-function reaches(features, from, target, seen = new Set()) {
-  return (features.find((f) => f.id === from)?.depends ?? []).some((d) => {
-    if (d === target) return true;
-    if (seen.has(d)) return false;
-    seen.add(d);
-    return reaches(features, d, target, seen);
-  });
-}
-
 export function parseSpec(source) {
   const { value, errors } = read('spec', source);
   if (errors.length) return { errors };
   const acs = value['Acceptance criteria'].map((ac) => ({
     id: ac.id,
     title: ac.title.plain,
-    unit: ac.Unit ?? null,
+    unit: ac.Unit,
     check: ac.Check,
     tests: ac.Tests ?? [],
     inputs: ac.Inputs?.md,

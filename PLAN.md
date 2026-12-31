@@ -747,7 +747,7 @@ docs/features/<id>/
 
 The graph replaces the project's feature list. Do not maintain a second editable plan. For an existing project,
 import the ids, specs, locks and evidence in a reviewed planning pull request. Regroup any old prerequisites
-explicitly. Until migration, preserve the existing single-feature path with manual merges.
+explicitly.
 
 Keep an immutable start record and append timing events on a separate run ref in git. The start identifies
 the run, selector, approval commit and budget. Read the pinned graph and locks at that commit. Never commit a

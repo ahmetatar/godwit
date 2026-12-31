@@ -72,7 +72,6 @@ function approve(p) {
   const { nodes } = example();
   const ids = Object.keys(nodes);
   p.write('docs/features/graph.json', JSON.stringify(example(), null, 2));
-  p.write('docs/features/PLAN.md', `# Plan\n\n## Intent\n\nRooms.\n\n## Features\n\n${ids.map((id) => `### \`${id}\` ${id}\n\nIt is there.\n`).join('\n')}`);
   for (const id of ids) {
     p.write(`docs/features/${id}/spec.md`, spec(id, nodes[id].units));
     for (const unit of nodes[id].units) p.write(`test/acceptance/${id}/${unit}.sh`, `. ./test/helpers/has.sh\nhas ${id}-${unit}\n`);

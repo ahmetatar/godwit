@@ -11,7 +11,7 @@ for (const [what, path, text] of [
   ['a helper', 'test/helpers/has.sh', 'has() { true; }\n'],
   ['a new file in the test roots', 'test/helpers/more.sh', 'true\n'],
   ['the spec', 'docs/features/orders/spec.md', 'easier\n'],
-  ['the plan', 'docs/features/PLAN.md', 'other\n'],
+  ['the graph', 'docs/features/graph.json', '{}\n'],
   ['the quality policy', 'architecture.md', ARCHITECTURE.replace('lower case', 'upper case')],
 ]) {
   test(`a branch that changes ${what} is told how to restore it, and cannot be verified`, () => {
@@ -52,6 +52,7 @@ test('a wrong call ends with 64, a repository without setup with 2', () => {
   assert.equal(p.godwit(['next']).code, 64);
   assert.equal(p.godwit(['next', 'orders', 'more']).code, 64);
   assert.equal(p.godwit(['next', 'orders', '--fast']).code, 64);
+  p.approve();
   assert.equal(p.status('unknown'), 'unplanned 2');
   p.git('rm', '-q', 'architecture.md');
   assert.equal(p.godwit(['next', 'orders']).code, 2);

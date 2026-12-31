@@ -66,10 +66,11 @@ const sameIds = (record, ids) => record.acs.length === ids.length && ids.every((
 /**
  * Which of the features were built and passed, for whatever code came after them: another feature's merge does not undo a
  * verdict, since CI runs every finished feature's tests. On the base this means that they were merged.
+ * @param {string} [approvals] the commit whose lock.json files count, when they are not those of `ref`
  * @returns {Set<string>}
  */
-export function finishedAt(project, ref, ids) {
-  const texts = readAllAt(project.root, ref, ids.map((id) => paths(id).lock));
+export function finishedAt(project, ref, ids, approvals = ref) {
+  const texts = readAllAt(project.root, approvals, ids.map((id) => paths(id).lock));
   const locks = new Map(ids.map((id, i) => [id, texts[i]]).filter(([, text]) => text !== null).map(([id, text]) => [id, sha256(text)]));
   const last = lastVerdictsAt(project, ref, locks);
   return new Set(ids.filter((id) => last.has(id) && !failures(last.get(id)).length));

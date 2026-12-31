@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { runShell } from '../src/core.js';
-import { parseArchitecture, parsePlan, parseSpec } from '../src/docs.js';
+import { parseArchitecture, parseSpec } from '../src/docs.js';
 import { isMerge, sessionStart } from '../src/hook.js';
 import { manyCommand, testCommand } from '../src/project.js';
 import { ARCHITECTURE, makeProject, spec } from './helpers.js';
@@ -25,12 +25,6 @@ test('architecture.md with a misspelt field, no gate or no place for the test fi
   assert.match(many('sh all.sh {path}').errors[0], /Many test files must hold \{paths\}/);
 });
 
-test('a plan with an unknown dependency or a circle is refused', () => {
-  const plan = (a, b) => `# Plan\n\n## Intent\n\nX.\n\n## Features\n\n### \`a\` A\n\n- **Depends:** \`${a}\`\n\nX.\n\n### \`b\` B\n\n- **Depends:** \`${b}\`\n\nX.\n`;
-  assert.deepEqual(parsePlan(plan('c', 'a')).errors, ['a depends on c, which is not in the plan']);
-  assert.deepEqual(parsePlan(plan('b', 'a')).errors, ['a depends on itself, directly or through others', 'b depends on itself, directly or through others']);
-});
-
 test('an AC must say how it is checked, with what that needs', () => {
   const errors = (from, to) => parseSpec(spec('x').replace(from, to)).errors.join('\n');
   assert.equal(errors('', ''), '');
@@ -40,6 +34,7 @@ test('an AC must say how it is checked, with what that needs', () => {
   assert.match(errors('- **Check:** `test`', '- **Check:** `evaluator`'), /Tests:/);
   assert.match(errors('**Then** it has the line x-find\n', ''), /Then/);
   assert.match(errors('- **Example:** the line x-find\n', ''), /Example/);
+  assert.match(errors('- **Unit:** `all`\n', ''), /Unit/);
   assert.match(errors('`AC-02`', '`AC-01`'), /more than one AC is called AC-01|AC-01/);
 });
 

@@ -185,8 +185,8 @@ test('a change needs words and an edit, and touches nothing but the spec and its
   p.write('product.txt', 'by-amount\n');
   assert.match(asked('Sort by amount.').err, /not product\.txt/);
   p.git('checkout', '-q', 'product.txt');
-  p.write('docs/features/PLAN.md', 'other\n');
-  assert.match(asked('Sort by amount.').err, /not docs\/features\/PLAN\.md/);
+  p.write('docs/features/graph.json', 'other\n');
+  assert.match(asked('Sort by amount.').err, /not docs\/features\/graph\.json/);
   p.git('checkout', '-q', 'docs');
   p.git('switch', '-q', 'main');
   assert.match(asked('Sort by amount.').err, /not checked out/);

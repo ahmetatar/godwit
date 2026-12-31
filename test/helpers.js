@@ -26,24 +26,13 @@ Read product.txt.
   is lower case.
 `;
 
-const PLAN = `# Plan
-
-## Intent
-
-A shop.
-
-## Features
-
-### \`orders\` Look up an order
-
-It shows an order.
-
-### \`refunds\` Refund an order
-
-- **Depends:** \`orders\`
-
-It refunds an order.
-`;
+/** The graph with these features: `orders` is shared work, so the others wait for it. */
+const graph = (ids) => JSON.stringify({
+  version: 1,
+  product: 'shop',
+  phases: [{ id: 'mvp', title: 'MVP', order: 1, budget_minutes: 60, features: ids }],
+  nodes: Object.fromEntries(ids.map((id) => [id, { kind: id === 'orders' ? 'shared' : 'feature', priority: 1, spec: `docs/features/${id}/spec.md`, areas: ['shop'], units: ['all'] }])),
+}, null, 2);
 
 /** Two ACs with a test, one only the evaluator checks, one only a person does. */
 export const spec = (id) => `# The ${id} feature
@@ -69,6 +58,7 @@ None.
 
 ### \`AC-01\` It finds one
 
+- **Unit:** \`all\`
 - **Check:** \`test\`
 - **Tests:** \`test/acceptance/${id}/find.sh\`
 - **Example:** the line ${id}-find
@@ -81,6 +71,7 @@ None.
 
 ### \`AC-02\` It lists all
 
+- **Unit:** \`all\`
 - **Check:** \`test\`
 - **Tests:** \`test/acceptance/${id}/list.sh\`
 - **Example:** the line ${id}-list
@@ -93,6 +84,7 @@ None.
 
 ### \`AC-03\` It is quick
 
+- **Unit:** \`all\`
 - **Check:** \`evaluator\`
 - **Example:** an answer within a second
 
@@ -104,6 +96,7 @@ None.
 
 ### \`AC-04\` It prints
 
+- **Unit:** \`all\`
 - **Check:** \`person\`
 - **Example:** one page
 - **Why:** the printer is in the office
@@ -188,11 +181,15 @@ function project(from) {
       const sha = p.git('rev-parse', 'HEAD');
       h.checks[sha] = [...(h.checks[sha] ?? []).filter((c) => c.name !== name), { id: 7, name, conclusion, html_url: `https://ci/${name}` }];
     }),
-    /** Locks the feature's spec on main, as a merged spec pull request would. */
+    /** Puts the feature in the graph and locks its spec on main, as a merged spec pull request would. */
     approve(id = 'orders') {
       const back = p.git('symbolic-ref', '--short', 'HEAD');
       p.git('switch', '-q', 'main');
       p.git('pull', '-q', '--ff-only', 'origin', 'main');
+      const file = 'docs/features/graph.json';
+      const ids = existsSync(join(p.dir, file)) ? JSON.parse(p.read(file)).phases[0].features : [];
+      p.write(file, graph([...new Set([...ids, id])]));
+      if (p.git('status', '--porcelain')) p.commit('Graph');
       p.write(`docs/features/${id}/spec.md`, spec(id));
       for (const t of ['find', 'list']) p.write(`test/acceptance/${id}/${t}.sh`, `. ./test/helpers/has.sh\nhas ${id}-${t}\n`);
       const r = p.godwit(['lock', id]);
@@ -234,7 +231,6 @@ function project(from) {
   exec('git', ['init', '-q', '--bare', '-b', 'main'], origin);
   exec('git', ['clone', '-q', origin, dir], home);
   p.write('architecture.md', ARCHITECTURE);
-  p.write('docs/features/PLAN.md', PLAN);
   p.write('lint.sh', 'test ! -e lint-fails\n');
   p.write('test/helpers/has.sh', 'has() { grep -qx "$1" product.txt || { echo "no line $1"; exit 1; }; }\n');
   p.write('product.txt', '');

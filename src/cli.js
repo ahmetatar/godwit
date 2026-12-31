@@ -12,7 +12,7 @@ import { preTool, sessionStart } from './hook.js';
 import { verdictsFrom } from './judge.js';
 import { writeLock } from './lock.js';
 import { nextStep, requireBranch } from './next.js';
-import { openProject, paths, planAt, requireBase, requireId, specAt } from './project.js';
+import { openProject, paths, requireBase, requireId, specAt } from './project.js';
 import { showPull } from './pull.js';
 import { resolveGraph } from './resolve.js';
 import { runAcs, runGates, runner } from './run.js';
@@ -137,14 +137,13 @@ const COMMANDS = {
     usage: 'godwit lock <id>',
     summary: 'Write lock.json for a finished spec and its AC tests; merging it approves them',
     run({ project, id }) {
-      if (!planAt(project, 'HEAD').features.some((f) => f.id === id)) throw new GodwitError(`${id} is not in the plan at HEAD: add it and commit first.`);
       const lock = writeLock(project, id);
       print(`Wrote ${paths(id).lock} for:`, ...bullets(Object.keys(lock.files)), `Commit it with them on a branch such as spec/${id}. Merging its pull request approves the spec.`);
       return EXIT.DONE;
     },
   },
   card: {
-    usage: 'godwit card <architecture|plan|spec>',
+    usage: 'godwit card <architecture|spec>',
     summary: 'The format of a document, to read before writing one',
     run({ positionals: [kind] }) {
       if (!Object.hasOwn(SCHEMAS, kind ?? '')) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);

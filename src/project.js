@@ -1,12 +1,11 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXIT, GodwitError, bullets } from './core.js';
-import { ID_PATTERN, parseArchitecture, parsePlan, parseSpec } from './docs.js';
+import { ID_PATTERN, parseArchitecture, parseSpec } from './docs.js';
 import { commitOf, readAt, tryGit } from './git.js';
 
 export const ARCHITECTURE = 'architecture.md';
 export const FEATURES = 'docs/features';
-export const PLAN = `${FEATURES}/PLAN.md`;
 export const GRAPH = `${FEATURES}/graph.json`;
 export const WORKFLOW = '.github/workflows/godwit.yml';
 
@@ -58,7 +57,6 @@ export function readable(project, ref, path) {
   return text;
 }
 
-export const planAt = (project, ref) => documentAt(project, ref, PLAN, parsePlan);
 export const specAt = (project, ref, id) => documentAt(project, ref, paths(id).spec, parseSpec);
 
 /** spec.md as the working tree has it. */

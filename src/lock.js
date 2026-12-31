@@ -2,7 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GodwitError, bullets, sha256 } from './core.js';
 import { changedFiles, commitsTouching, filesAt, forkPoint, readAllAt, readAt } from './git.js';
-import { ARCHITECTURE, FEATURES, WORKFLOW, draftSpec, isNote, paths } from './project.js';
+import { draftGraph, unitProblems } from './graph.js';
+import { ARCHITECTURE, FEATURES, GRAPH, WORKFLOW, draftSpec, isNote, paths } from './project.js';
 
 /**
  * lock.json: { feature, lockedAt, files: { path: sha256 }, gates: sha256 }. It holds the hashes of the spec, its AC tests
@@ -25,9 +26,14 @@ const hashOf = (project, path) => (existsSync(join(project.root, path)) ? sha256
  * @param {{ from: string, asked: string[], paths: string[] }} [change] when it changes an approved spec; paths: what differs in the test roots
  */
 export function writeLock(project, id, change) {
+  const { errors, graph } = draftGraph(project, 'HEAD');
+  if (errors.length) throw new GodwitError(`${id} cannot be locked:\n${bullets(errors).join('\n')}`);
+  const node = graph.nodes.find((n) => n.id === id);
+  if (!node) throw new GodwitError(`${id} is not in ${GRAPH} at HEAD: add it and commit first.`);
   const spec = draftSpec(project, id);
   const tests = [...new Set(spec.acs.flatMap((ac) => ac.tests))];
   const problems = [
+    ...unitProblems(node, spec),
     ...tests.filter((t) => !existsSync(join(project.root, t))).map((t) => `${t} does not exist`),
     ...tests.filter((t) => !inside(project.testRoots)(t)).map((t) => `${t} is outside the test roots (${project.testRoots.join(', ')})`),
   ];

@@ -1,12 +1,10 @@
-import { EXIT, GodwitError } from './core.js';
+import { EXIT, GodwitError, bullets } from './core.js';
 import { failures } from './evidence.js';
 import { branchesOf, commitOf, fetchBranches, lastTouching } from './git.js';
 import { openPulls, pullAt, requiredChecks, slugOf } from './github.js';
-import { graphAt } from './graph.js';
-import { lockAt } from './lock.js';
-import { deliveryStep, some } from './next.js';
+import { deliveryStep } from './next.js';
+import { orderOf } from './order.js';
 import { GRAPH, branchOf, specAt } from './project.js';
-import { finishedAt } from './state.js';
 
 /**
  * The runtime graph: the approved graph on origin's base, held against the branches, the evidence and the pull requests.
@@ -40,8 +38,9 @@ export function resolveGraph(project) {
   const { root, base, baseRef } = project;
   const offline = fetchBranches(root, base, branchOf(''));
   if (offline) throw new GodwitError(`origin does not answer, and the approvals are there: ${offline}`, EXIT.HUMAN);
-  const graph = graphAt(project, baseRef);
-  const finished = finishedAt(project, baseRef, graph.nodes.map((node) => node.id));
+  const order = orderOf(project);
+  if (order.errors.length) throw new GodwitError(`The plan on ${baseRef} cannot be used:\n${bullets(order.errors).join('\n')}`, EXIT.HUMAN);
+  const { graph, finished } = order;
   const branches = new Set(branchesOf(root, branchOf('')));
   const slug = slugOf(root);
   const pulls = openPulls(slug);
@@ -52,15 +51,14 @@ export function resolveGraph(project) {
     required: () => (required ??= requiredChecks(slug, base)),
   });
 
-  const unmet = prerequisites(graph, finished);
   const nodes = graph.nodes.map((node) => {
     const branch = branches.has(branchOf(node.id)) ? branchOf(node.id) : null;
     const shown = { node, branch, head: branch && commitOf(root, `origin/${branch}`), pull: pulls.get(branch) };
     if (finished.has(node.id)) return nodeOf(shown, { state: 'merged', done: node.units.length });
-    const reasons = unmet(node);
+    const reasons = order.unmet(node.id);
     if (reasons.length) return nodeOf(shown, { state: 'waiting', reasons });
     if (!branch) return nodeOf(shown, { state: 'eligible', next_action: 'start' });
-    return nodeOf(shown, delivery(project, node, `origin/${branch}`, hub));
+    return nodeOf(shown, delivery(project, node, `origin/${branch}`, order, hub));
   });
   const phases = graph.phases.map(({ features, ...phase }) => {
     const merged = features.filter((id) => finished.has(id)).length;
@@ -69,24 +67,9 @@ export function resolveGraph(project) {
   return { product: graph.product, revision: lastTouching(root, baseRef, GRAPH), base: commitOf(root, baseRef), phases, nodes };
 }
 
-/** For a node, why it cannot start: earlier phases first, then the shared work of its own. */
-function prerequisites({ phases, nodes }, finished) {
-  const open = new Map(phases.map((phase) => [phase.id, phase.features.filter((id) => !finished.has(id))]));
-  const kinds = new Map(nodes.map((node) => [node.id, node.kind]));
-  const firstOpen = phases.findIndex((phase) => open.get(phase.id).length);
-  const shared = new Map(phases.map((phase) => [phase.id, open.get(phase.id).filter((id) => kinds.get(id) === 'shared')]));
-  const place = new Map(phases.map((phase, i) => [phase.id, i]));
-  return ({ phase, kind }) => {
-    // the first phase still open is enough to say: the ones after it wait too
-    const earlier = place.get(phase) > firstOpen ? [`phase ${phases[firstOpen].id} comes first, and these are not merged: ${some(open.get(phases[firstOpen].id))}`] : [];
-    const own = kind === 'feature' && shared.get(phase).length ? [`shared work comes first, and this is not merged: ${some(shared.get(phase))}`] : [];
-    return [...earlier, ...own];
-  };
-}
-
 /** Where the work on a node's branch stands. */
-function delivery(project, node, ref, hub) {
-  const step = deliveryStep(project, node.id, ref, lockAt(project, project.baseRef, node.id), hub);
+function delivery(project, node, ref, order, hub) {
+  const step = deliveryStep(project, node.id, ref, order, hub);
   const [name, action] = STEPS[step.state];
   const isHuman = step.code !== EXIT.AGENT;
   // files the agents may not put right themselves stop the work as much as a used up limit does

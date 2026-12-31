@@ -1,7 +1,6 @@
-import { EXIT, GodwitError, bullets } from './core.js';
 import { ID_PATTERN, parseSpec } from './docs.js';
-import { readAllAt } from './git.js';
-import { GRAPH, paths, readable } from './project.js';
+import { readAllAt, readAt } from './git.js';
+import { GRAPH, paths } from './project.js';
 
 /**
  * docs/features/graph.json, the approved plan: ordered phases, the features in each and their units in build order. It
@@ -127,28 +126,30 @@ export function parseGraph(source) {
 /** Where a feature's units and the units its ACs name differ. */
 export function unitProblems({ id, units }, spec) {
   return [
-    ...spec.acs.filter((ac) => !ac.unit).map((ac) => `${id}: ${ac.id} names no unit`),
-    ...spec.acs.filter((ac) => ac.unit && !units.includes(ac.unit)).map((ac) => `${id}: ${ac.id} belongs to ${ac.unit}, which is not one of its units`),
+    ...spec.acs.filter((ac) => !units.includes(ac.unit)).map((ac) => `${id}: ${ac.id} belongs to ${ac.unit}, which is not one of its units`),
     ...units.filter((unit) => !spec.acs.some((ac) => ac.unit === unit)).map((unit) => `${id}: its unit ${unit} has no AC`),
   ];
 }
 
-/** The graph as a commit has it, once every spec and lock it needs is there. Throws, for the human, when any part is wrong. */
-export function graphAt(project, ref) {
-  const refuse = (errors) => {
-    if (errors.length) throw new GodwitError(`${GRAPH} in ${ref} cannot be used:\n${bullets(errors).join('\n')}`, EXIT.HUMAN);
-  };
-  const { errors, ...graph } = parseGraph(readable(project, ref, GRAPH));
-  refuse(errors);
-  const ids = graph.nodes.map((node) => node.id);
-  const specs = readAllAt(project.root, ref, ids.map((id) => paths(id).spec));
-  const locks = readAllAt(project.root, ref, ids.map((id) => paths(id).lock));
-  const parsed = specs.map((text) => (text === null ? null : parseSpec(text)));
-  refuse(graph.nodes.flatMap((node, i) => {
-    const missing = [[specs[i], 'spec'], [locks[i], 'lock']].filter(([text]) => text === null).map(([, file]) => `${node.id}: ${paths(node.id)[file]} is missing`);
-    const spec = parsed[i];
-    if (!spec) return missing;
-    return [...missing, ...(spec.errors.length ? spec.errors.map((e) => `${node.id}: ${paths(node.id).spec}:${e}`) : unitProblems(node, spec))];
-  }));
-  return graph;
+/** The graph alone in a commit: { errors, graph }. The specs and locks it needs may still be missing. */
+export function draftGraph(project, ref) {
+  const text = readAt(project.root, ref, GRAPH);
+  if (text === null) return { errors: [`${GRAPH} is not in ${ref}`] };
+  const { errors, ...graph } = parseGraph(text);
+  return { errors: errors.map((e) => `${GRAPH}: ${e}`), graph };
+}
+
+/** The graph in a commit with every spec and lock it needs: { errors, graph }. With errors it permits nothing. */
+export function loadGraph(project, ref) {
+  const { errors, graph } = draftGraph(project, ref);
+  if (errors.length) return { errors };
+  const [specs, locks] = ['spec', 'lock'].map((file) => readAllAt(project.root, ref, graph.nodes.map((node) => paths(node.id)[file])));
+  const wrong = graph.nodes.flatMap((node, i) => {
+    const { spec, lock } = paths(node.id);
+    const missing = [[specs[i], spec], [locks[i], lock]].filter(([text]) => text === null).map(([, path]) => `${path} is not in ${ref}`);
+    if (specs[i] === null) return missing;
+    const parsed = parseSpec(specs[i]);
+    return [...missing, ...(parsed.errors.length ? parsed.errors.map((e) => `${spec}:${e}`) : unitProblems(node, parsed))];
+  });
+  return { errors: wrong, graph };
 }

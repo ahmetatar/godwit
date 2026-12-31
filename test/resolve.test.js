@@ -13,7 +13,7 @@ test('only shared work of the first phase can start, and the others say what the
   assert.deepEqual(nodes.filter((n) => n.can_start).map((n) => n.id), ['settings', 'design-system']);
   const reasons = Object.fromEntries(nodes.map((n) => [n.id, n.reasons]));
   assert.deepEqual(reasons.settings, []);
-  assert.deepEqual(reasons.contact, ['shared work comes first, and this is not merged: settings, design-system']);
+  assert.deepEqual(reasons.contact, ['shared work comes first, and these are not merged: settings, design-system']);
   assert.deepEqual(reasons.invoices, ['phase mvp comes first, and these are not merged: settings, design-system, authentication, public-catalog, contact']);
   assert.equal(base, p.git('rev-parse', 'origin/main'));
   assert.equal(revision, p.git('rev-parse', 'origin/main~1')); // the plan, not the locks after it
@@ -41,6 +41,18 @@ test('an implementation counts only for the approval it was made for', () => {
   p.commit('Approve again');
   p.git('push', '-q', 'origin', 'main');
   assert.deepEqual(p.eligible(), ['settings']);
+});
+
+test('a branch takes in shared work that was approved and built again', () => {
+  p.land('settings', 'design-system');
+  p.build('contact');
+  assert.equal(node('contact').next_action, 'build');
+  p.git('switch', '-q', 'main');
+  p.godwit(['lock', 'settings']);
+  p.commit('Approve again');
+  p.land('settings');
+  assert.equal(node('contact').next_action, 'merge_base');
+  assert.match(node('contact').reasons[0], /what comes before it: settings$/);
 });
 
 test('an implementation whose last verdict failed does not count', () => {
@@ -92,7 +104,7 @@ test('a graph that is wrong, or cannot be read, permits nothing', () => {
   p.commit('Break the plan');
   assert.deepEqual(p.eligible(), ['settings', 'design-system']); // only origin's base counts
   p.git('push', '-q', 'origin', 'main');
-  assert.match(refusal(), /contact: docs\/features\/contact\/lock.json is missing\n- invoices: AC-01 belongs to refund, which is not one of its units\n- invoices: its unit issue has no AC/);
+  assert.match(refusal(), /docs\/features\/contact\/lock.json is not in origin\/main\n- invoices: AC-01 belongs to refund, which is not one of its units\n- invoices: its unit issue has no AC/);
   p.git('reset', '-q', '--hard', 'HEAD~1');
   p.git('push', '-q', '-f', 'origin', 'main');
   p.hub((h) => { h.down = 'Bad credentials (HTTP 401)'; });

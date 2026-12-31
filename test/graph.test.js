@@ -79,13 +79,10 @@ test('what is not JSON, or not an object, is refused', () => {
 });
 
 test('each AC names one of the units, and each unit has an AC', () => {
-  const unit = (text, ac, name) => text.replace(new RegExp(`(### \`${ac}\`.*\n\n)`), `$1- **Unit:** \`${name}\`\n`);
-  const text = unit(unit(unit(spec('orders'), 'AC-01', 'find'), 'AC-02', 'find'), 'AC-03', 'speed');
-  const parsed = parseSpec(text);
+  const parsed = parseSpec(spec('orders').replace('- **Unit:** `all`', '- **Unit:** `speed`'));
   assert.deepEqual(parsed.errors, []);
-  assert.deepEqual(unitProblems({ id: 'orders', units: ['find', 'print'] }, parsed), [
-    'orders: AC-04 names no unit',
-    'orders: AC-03 belongs to speed, which is not one of its units',
+  assert.deepEqual(unitProblems({ id: 'orders', units: ['all', 'print'] }, parsed), [
+    'orders: AC-01 belongs to speed, which is not one of its units',
     'orders: its unit print has no AC',
   ]);
 });

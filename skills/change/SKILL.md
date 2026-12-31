@@ -15,7 +15,7 @@ builder does that. The human approves both with the one merge of the pull reques
    - **2**: only the human can go on. Tell them what it printed and end.
 2. When the words can mean two behaviours, ask which one now: nobody answers during the run.
 3. Edit the spec: only what the human asked for, in every place that says it (contracts, edge cases, ACs). An AC keeps its id;
-   a new one gets the next number.
+   a new one gets the next number and names the unit it belongs to.
 4. Edit the AC tests to match. A behaviour the change adds or settles has a test, unless only a person can check it. Run each
    test you changed: it fails on an assertion, unless the product already does what it says.
 5. Remove from `decisions.md` the choices the change overrules. Leave the others word for word.

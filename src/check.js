@@ -1,8 +1,10 @@
 import { EXIT, bullets, print, sleep, warn } from './core.js';
-import { changedFiles, commitOf, forkPoint, rewritten } from './git.js';
+import { changedFiles, commitOf, filesAt, forkPoint, rewritten, unmergedIn } from './git.js';
+import { loadGraph } from './graph.js';
 import { openPull, slugOf } from './github.js';
 import { changeAt, follows, lockAt, lockProblems, lockedIds } from './lock.js';
-import { FEATURES, branchOf, paths, requireBase, specAt } from './project.js';
+import { orderOf, some } from './order.js';
+import { FEATURES, GRAPH, branchOf, paths, requireBase, specAt } from './project.js';
 import { changeMarker } from './pull.js';
 import { passTogether, runAcs, runGates, runner } from './run.js';
 import { isFinished, stateAt } from './state.js';
@@ -29,7 +31,12 @@ export function check(project, { head, branch, part = { number: 1, of: 1 }, wait
   const problems = [];
   const fail = (id, list) => problems.push(...list.map((p) => `${id}: ${p}`));
 
-  for (const id of built) fail(id, buildProblems(project, head, id));
+  // a repository without a plan yet has nothing to hold it against
+  const planned = locked.length || filesAt(root, 'HEAD', FEATURES).includes(GRAPH);
+  if (planned) problems.push(...loadGraph(project, 'HEAD').errors.map((e) => `the plan cannot be used: ${e}`));
+  if (built.length > 1) problems.push(`one pull request builds one feature, and this one holds work of ${built.join(', ')}`);
+  const order = built.length ? orderOf(project) : null;
+  for (const id of built) fail(id, [...orderProblems(project, head, id, order), ...buildProblems(project, head, id)]);
   if (branch?.startsWith('feature/') && !built.includes(branch.slice(8))) fail(branch.slice(8), ['this is its branch, and it has no approved spec']);
   const intact = locked.filter((id) => {
     const broken = lockProblems(project, 'HEAD', id, lockAt(project, 'HEAD', id));
@@ -73,6 +80,19 @@ export function check(project, { head, branch, part = { number: 1, of: 1 }, wait
   }
   if (part.of === 1) print('', `godwit check passed${built.length ? `; built here: ${built.join(', ')}` : ''}.`);
   return EXIT.DONE;
+}
+
+/** Why the work on a feature may not have started, by the plan on the base: the pull request cannot give itself leave. */
+function orderProblems({ root, baseRef }, head, id, order) {
+  if (order.errors.length) return order.errors.map((e) => `the plan on ${baseRef} permits nothing: ${e}`);
+  if (!order.graph.nodes.some((node) => node.id === id)) return [`it is not in the graph on ${baseRef}`];
+  const lacking = order.lacking(id, head);
+  const others = unmergedIn(root, head, baseRef, branchOf('')).filter((b) => b !== branchOf(id) && commitOf(root, `origin/${b}`) !== commitOf(root, head));
+  return [
+    ...order.unmet(id),
+    ...(lacking.length ? [`its branch does not have what comes before it: ${some(lacking)}. Merge ${baseRef} into it`] : []),
+    ...others.map((b) => `it is built on ${b}, which is not merged`),
+  ];
 }
 
 /** Why the pull request does not prove that the feature it builds is done. */
