@@ -1,45 +1,21 @@
 import { readFileSync } from 'node:fs';
+import { BEHIND, FRONT, GLYPHS, NAME } from './banner-art.js';
 
 /** What godwit is, in one line; the help starts with it. */
 export const TAGLINE = 'godwit builds one approved feature at a time.';
 
 const version = () => JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
-/** The picture, one character for a pixel; a line of the terminal shows two rows. */
-const PIXELS = `
-.......................rrr
-......................ooooo
-.....................rrddkor.........gg
-.....................rrrrrroppp...gggg
-......................rrrrooppppppgg
-......................rrro
-.....................rrro
-.....................rrro
-....................rrrro........................rr.........rr..rr
-...........bbbbbbbb.rrrrr........................rr.............rr
-........bbdbbdbbdbbbrrrrro......rrrrr..rrrr...rrrrr.rr...rr.rr.rrrrr
-......bbdobbdobbdobbrrrrro.....rr..rr.rr..rr.rr..rr.rr.r.rr.rr..rr
-.....bdobbdobbdobbdrrrrrro.....rr..rr.rr..rr.rr..rr.rr.r.rr.rr..rr
-....ddbbdobbdobbdobbrrrrroo....rr..rr.rr..rr.rr..rr.rrrrrrr.rr..rr
-.....ddddbbdobbdobbrrrrrroo.....rrrrr..rrrr...rrrrr..rr.rr..rr...rrr
-........dddddbbrrrrrrrroo..........rr
-..........dddrrrrrrrrooo.......rrrrr
-.............ooooooooo
-................l...l
-................l...l
-................l...l
-................l...l
-................l...l
-...............cl~.cl~
-..~~~~~cc~~~~~cccc~cccc~~~~~cc~~~~~~~~~~~cc~~~~~~~~~~~~~~cc~~~~~~~~~cc~~~~~
-.....~~~~~~~..~~~~~~~~~~~..~~~~~~~~~..~~~~~~~~~~~~...~~~~~~~~~..~~~~~~~~~
-`.trim().split('\n');
+/** The picture's colours: exact for a terminal that has them all, and the nearest of the 256 that every terminal has. */
+const COLOURS = {
+  C: ['184;80;32', 166], B: ['220;112;48', 166], L: ['240;164;98', 208], // the breast
+  W: ['112;74;48', 137], D: ['72;50;38', 236], F: ['212;172;124', 223], // the wing
+  P: ['228;132;120', 174], T: ['118;110;118', 243], K: ['16;14;14', 16], // the bill and the eye
+  G: ['128;128;134', 245], R: ['44;140;180', 31], S: ['95;175;215', 74], // the legs and the water
+};
 
-/** The pixels' colours, of the 256 that every terminal has. */
-const COLOURS = { r: 166, o: 215, b: 137, d: 94, k: 16, p: 210, g: 242, l: 245, '~': 31, c: 117 };
-
-/** Where the words under the name start, and the narrowest terminal that has room for them. */
-const WORDS = { line: 9, column: 31 };
+/** Where the name and the words under it start, and the narrowest terminal that has room for them. */
+const WORDS = { line: 6, column: 31 };
 const WIDTH = WORDS.column + TAGLINE.length;
 
 /** Whether styles may be used on a stream: https://no-color.org */
@@ -50,31 +26,31 @@ export function stylesFor(stream, env = process.env) {
   return { bold: style(1), dim: style(2) };
 }
 
-/** Two pixels, one above the other, as one character. Without colours only the shape is left, and the eye is a hole. */
-function cell(top, bottom, colours) {
-  const [above, below] = [top, bottom].map((p) => (colours || p !== 'k' ? COLOURS[p] : undefined));
-  if (above === undefined && below === undefined) return ' ';
-  if (!colours) return above === undefined ? '▄' : below === undefined ? '▀' : '█';
-  if (above === undefined) return `\x1b[38;5;${below}m▄\x1b[0m`;
-  return `\x1b[38;5;${above}${below === undefined ? '' : `;48;5;${below}`}m▀\x1b[0m`;
+/** How a letter's colour is written, in front (38) or behind (48). */
+function painter(env) {
+  const exact = ['truecolor', '24bit'].includes(env.COLORTERM);
+  return (letter, place) => (exact ? `${place};2;${COLOURS[letter][0]}` : `${place};5;${COLOURS[letter][1]}`);
 }
 
-function picture(colours) {
-  const lines = [];
-  for (let y = 0; y < PIXELS.length; y += 2) {
-    const [top, bottom] = [PIXELS[y], PIXELS[y + 1]];
-    lines.push(Array.from({ length: Math.max(top.length, bottom.length) }, (_, x) => cell(top[x], bottom[x], colours)));
-  }
-  return lines;
+/** The picture's lines, each a list of characters. Without colours only the shape is left. */
+function picture(stream, env) {
+  const paint = painter(env);
+  return GLYPHS.map((line, y) => [...line].map((glyph, x) => {
+    const [front, behind] = [FRONT[y][x], BEHIND[y][x] ?? ' '];
+    if (glyph === ' ') return glyph;
+    if (!coloured(stream, env)) return behind === ' ' ? glyph : '█';
+    return `\x1b[${paint(front, 38)}${behind === ' ' ? '' : `;${paint(behind, 48)}`}m${glyph}\x1b[0m`;
+  }));
 }
 
 /** The lines the help opens with: the bird for a human at a terminal, only the tagline for an agent or a pipe. */
 export function opening(stream, env = process.env) {
   if (!stream.isTTY || env.TERM === 'dumb' || (stream.columns || 80) < WIDTH) return [TAGLINE];
-  const { dim } = stylesFor(stream, env);
-  const lines = picture(coloured(stream, env));
-  [TAGLINE, dim(version())].forEach((words, i) => {
+  const lines = picture(stream, env);
+  const name = (text) => (coloured(stream, env) ? `\x1b[${painter(env)('B', 38)}m${text}\x1b[0m` : text);
+  [...NAME.map(name), '', TAGLINE, stylesFor(stream, env).dim(version())].forEach((words, i) => {
     const line = lines[WORDS.line + i];
+    if (!words) return;
     while (line.length < WORDS.column) line.push(' ');
     line.push(words);
   });

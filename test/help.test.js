@@ -38,6 +38,7 @@ test('an unknown option is still a wrong call', () => {
 test('the bird is for a terminal with room for it, and its colours can be turned off', () => {
   for (const [stream, env] of [[{}, {}], [TTY, { TERM: 'dumb' }], [{ ...TTY, columns: 75 }, {}]]) assert.deepEqual(opening(stream, env), [TAGLINE]);
   assert.match(opening(TTY, {}).join('\n'), /\x1b\[38;5;166m/);
+  assert.match(opening(TTY, { COLORTERM: 'truecolor' }).join('\n'), /\x1b\[38;2;220;112;48m/);
   const plain = opening({ ...TTY, columns: 76 }, { NO_COLOR: '1' });
   assert.ok(plain.some((l) => l.endsWith(TAGLINE)) && plain.some((l) => /\d+\.\d+\.\d+$/.test(l)));
   assert.ok(plain.every((l) => l.length <= 76 && !l.includes('\x1b')));
