@@ -35,15 +35,15 @@ for the projects that use it.
 | A human merge approves the graph and specs. Starting a run is a separate choice. | human |
 | `docs/features/graph.json` is the sole product plan. Specs define behaviour. The CLI computes progress and the next action from git, pull requests and checks. | human |
 | `/godwit:run` takes a feature id, a phase id or `--graph`. Only the last can continue into another phase. | human |
-| A shared feature may depend on other shared features in its phase. These dependencies must be acyclic. | human |
-| After shared work lands, the regular features of a phase can merge in any order. No feature builds on unmerged work. | human |
+| Each phase is a directed acyclic graph (DAG). Both kinds of feature can declare prerequisites of their own kind. | human |
+| Regular features also wait for all shared work in their phase. Only implementations merged into the project base satisfy dependencies. | human |
 | A feature keeps one id. Each delivery uses one branch and one pull request to the project base. Units get separate implementation commits. | human |
 | A fix restores approved behaviour. A change revises it. Fixes for human-reported faults and all spec changes require a human merge. | human |
 | Merge policy defaults to manual. A separate deterministic process may merge explicitly authorized implementations after an observation period. Agents never merge. | human |
 | Verify the original intent independently before locking ACs. Every unresolved finding stops the affected delivery. | human |
 | Run external QA through a replaceable provider. Start with TestSprite. Require successful evidence before automatic merge. | human |
 | Automatic production deployment needs its own release policy, health checks and rollback. | human |
-| Start with one driver and one feature at a time. A later dynamic workflow can consume the same CLI decisions. | human |
+| Start with one worker. One driver fills up to `--concurrency` worker slots as features become eligible. Serialize merges against the latest base. | human |
 | Keep three agents. The builder runs on Sonnet, the spec reviewer and evaluator on Opus. The human opens the planning session on Opus. | human |
 | Agent definitions set the models. The driver supplies no model override. | design |
 | A feature stops after 5 failed rounds or a fourth CI failure. Revisit the limits using measured runs. | design |
@@ -63,6 +63,7 @@ as an accepted feature. A passing pull request can still be [waiting for a human
 | `/godwit:plan` | Turn intent into a product plan or extend an approved one |
 | `/godwit:spec <id>` | Refine the specs for a feature or phase |
 | `/godwit:run <id>` or `/godwit:run --graph` | Build the [selected scope](#three-run-scopes) |
+| `/godwit:run --graph --concurrency 3` | Planned [parallel execution](#scheduling-ready-work) for a phase or graph with up to three workers |
 | `/godwit:fix <feature> <report>` | [Report a fault directly](#fixing-approved-behaviour) without opening an issue |
 | `/godwit:fix #<pr> <report>` | Report a fault on a pull request, open or merged |
 | `/godwit:fix #<issue>` | Use one GitHub issue as the report |
@@ -96,8 +97,8 @@ Automatic merging stays off wherever the [merge conditions](#merge-policy) canno
 ### Intent and refinement
 
 `/godwit:plan` starts from the human's description of the product. The planning skill reads the existing code and
-architecture, proposes the phases, shared work, features and units, and writes the graph and **all** the specs,
-AC tests and stand-ins. The CLI writes the locks. A first planning pull request can contain twenty specs and one
+architecture, proposes the phases, shared work, features, dependencies and units. It writes the graph and **all**
+the specs, AC tests and stand-ins. The CLI writes the locks. A first planning pull request can contain twenty specs and one
 graph. Its description indexes the specs by phase, calls out common contracts and human checks, and lists every
 request for automatic merge authority.
 
@@ -170,26 +171,25 @@ tests those boundaries before approval.
 | Several behaviours need one another or change the same flow together | Make them ordered units of one feature |
 | Several features need a new common contract | Extract the smallest independently usable shared feature |
 | A common capability already exists on the project base | Use it directly |
-| One shared feature needs another and each warrants its own pull request | Declare the prerequisite in [`depends_on`](#shared-work-comes-first) within the phase |
+| One feature needs another of the same kind and each warrants its own pull request | Declare the prerequisite in [`depends_on`](#shared-work-comes-first) within the phase |
 | Seeing the result may change what the human wants next, or the pull request would be too large to review | Move the follow-up to a later phase |
 
 For example, application language and time zone can be shared settings. Account preferences that need a signed-in
 user belong with authentication. Putting them in shared settings would require authentication before it could start.
 
-For each regular feature, assume earlier phases and this phase's shared work have landed. The reviewer must be
-able to answer yes to all four.
+Review each feature against the smallest base the [ordering rules](#shared-work-comes-first) allow. Assume
+earlier phases and all direct and transitive prerequisites have landed. For a regular feature, include all
+shared work in its phase. The reviewer must be able to answer yes to all three questions.
 
-1. Would the feature still work if the other regular features were cancelled?
-2. Can it start from a clean checkout of the project base?
-3. Can it merge first without breaking the product?
-4. Can it prove all its ACs without code, data or stand-ins from another regular feature in this phase?
+1. Can it start from a clean checkout of that base and prove every AC using only those prerequisites?
+2. Can it merge safely even if every remaining feature in the phase is cancelled?
+3. Does each declared dependency name something the feature actually needs to build, test or ship?
 
-For a shared feature, assume only earlier phases and its declared prerequisites, including their own prerequisites,
-have landed. Can it pass the same test if everything else in the phase is cancelled? A failed answer sends the split
-back to planning. Combine tightly coupled work as ordered units or move a prerequisite to an earlier phase when it
-belongs there. Flag likely overlaps in routes, migrations, manifests and other common files. Show the human the units,
-AC count, affected modules, expected size and manual checks of each pull request. Show which features wait for each
-shared merge and why.
+Declare missing dependencies and remove unnecessary ones. Use priority to express which ready feature
+should go first. If two features require each other, extract a common contract or combine them as ordered units.
+Flag likely overlaps in routes, migrations, manifests and other common files. Show the human the units, AC
+count, affected modules, expected size and manual checks of each pull request. Show which features can start
+together and which merges each remaining feature needs.
 
 ### Before approval
 
@@ -301,8 +301,9 @@ and ACs. A unit id is local to its feature.
   `order` increases from first to last. Each `spec` points to its own `docs/features/<id>/spec.md`.
 - `kind` is `shared` or `feature`. Lower `priority` goes first among eligible nodes, with phase list position as the
   tie-breaker. Priority grants no permission to cross a phase or shared boundary.
-- Only a `shared` node may set `depends_on`. List the ids of its direct shared prerequisites in the same phase,
-  each once. Omit the field if there are none. Phase order and the wait for all shared work are implicit.
+- Both kinds may set `depends_on`. List direct prerequisites of the same kind in the same phase once each.
+  Omit the field when there are none. Earlier phases and the wait for all shared work are implicit. The CLI
+  derives transitive dependencies. Keep worker counts, parallel groups and execution levels out of the graph.
 - `areas` describe likely overlap. Optional `resources` name services for preflight, never credentials. Later
   scheduling can use both. `budget_minutes` is optional on a phase and on a node, where it can
   only tighten the phase limit. Without one a run has no time limit, and the time it took is still recorded.
@@ -311,16 +312,18 @@ and ACs. A unit id is local to its feature.
 
 Validate before approval and on every run. Reject unsupported versions, unknown fields, duplicate keys, ambiguous
 ids, duplicate phase orders, missing or repeated members, invalid budgets, missing specs or locks, and disagreements
-between unit ids and ACs. Every node belongs to exactly one phase. Reject unknown, repeated, self or cross-phase
-references in `depends_on`, any reference to or from a regular feature, and cycles. Show the path of a cycle.
+between unit ids and ACs. Every node belongs to exactly one phase. Reject empty or malformed `depends_on` lists,
+unknown or repeated ids, self-references and edges across phases or kinds. A shared node cannot wait for a
+regular feature. A regular node already waits for every shared node. Reject cycles and show the cycle path.
 An invalid plan cannot authorize any action.
 
 ### The runtime graph
 
 `godwit graph --json` resolves the approved graph against the remote base, locks, branches, evidence, pull requests
 and required checks. It returns the graph revision, run scope, remaining budget, phase progress, eligible features,
-their order and the reasons others must wait. The driver, `next`, `status` and any later workflow or dashboard use
-the same resolver. A run never writes progress into `graph.json`.
+their order, direct dependencies and the outstanding merges or phase checks that keep others waiting.
+The driver, `next`, `status` and any later workflow or dashboard use the same resolver.
+A run never writes progress into `graph.json`.
 
 One node in that output while the second unit is being built might look like this.
 
@@ -350,7 +353,7 @@ check results, pull request link and merge decision when available.
 
 | Node state | What follows |
 |---|---|
-| `waiting` | Show the missing phase or shared merges |
+| `waiting` | Name the outstanding phase checks and missing shared or regular prerequisites |
 | `eligible` | The CLI can select the node for a new build |
 | `building` | Continue the unit, including verification, evaluation and fixes |
 | `waiting_for_ci` | Wait for the current combination or send a failure back to the builder |
@@ -402,10 +405,11 @@ project base satisfy prerequisites. A merged spec or a passing pull request leav
 
 1. **Across phases**, every implementation in earlier phases must land and the full phase regression must pass
    on the merged base before the next phase opens.
-2. **Within shared work**, each node waits only for its `depends_on` prerequisites and their prerequisites.
-   Independent shared nodes can merge in any order. Apply priority only after checking eligibility.
-3. **Regular features** wait for every shared implementation in the phase. With no shared nodes they can start
-   immediately. They can merge in any order.
+2. **Shared features** wait for their declared prerequisites, including transitive ones. Independent shared
+   features can start together.
+3. **Regular features** wait for all shared work in the phase and their own direct and transitive prerequisites.
+   With no shared work, regular features without dependencies can start as soon as the phase opens. A blocked
+   feature or a manual review holds only work that depends on that merge, including through implicit rules.
 4. **Within a feature**, build units in the approved order on the same branch. Units have no run command or pull
    request of their own.
 
@@ -434,6 +438,47 @@ It never builds the prerequisite. In a phase or graph run, `next` can still sele
 system lands, `shared-components` can start even if settings is still in review. All three shared features must
 merge before authentication, the catalogue or contact can start.
 
+### A feature that needs two merges
+
+Extend the MVP above with `bookings`. Add its id to the phase and this entry to `nodes`. A booking needs both
+a signed-in user and a room from the catalogue.
+
+```json
+{
+  "bookings": {
+    "kind": "feature",
+    "depends_on": ["authentication", "public-catalog"],
+    "priority": 1,
+    "spec": "docs/features/bookings/spec.md",
+    "merge_policy": "manual",
+    "areas": ["reservations"],
+    "units": ["reserve", "cancel"]
+  }
+}
+```
+
+Arrows point from a prerequisite to the work it unlocks. The two gates are computed by the CLI.
+
+```mermaid
+flowchart TD
+    D[design-system] --> C[shared-components]
+    C --> S{All shared work merged}
+    T[settings] --> S
+    S --> A[authentication]
+    S --> P[public-catalog]
+    S --> F[contact]
+    A --> B[bookings]
+    P --> B
+    B --> R{MVP merged and regression passed}
+    F --> R
+    R --> I[invoices]
+```
+
+With three workers, authentication, the catalogue and contact can start together after the shared merges.
+If the catalogue merges first, `next bookings` still names authentication. As soon as authentication also
+merges, a free worker can start bookings even while contact is building. Billing still waits for both bookings
+and contact to merge and for the full MVP regression to pass.
+
 ### Three run scopes
 
 | Human command | Scope | Where it stops |
@@ -442,9 +487,10 @@ merge before authentication, the catalogue or contact can start.
 | `/godwit:run mvp` | Remaining work in one approved phase | At the phase boundary, even if all its features merged |
 | `/godwit:run --graph` | All approved nodes in the starting revision | After the last phase or when no authorized work can advance |
 
-All three enforce the same shared rule, checks and merge policy. Start by showing the scope, approval revision,
-budget, possible automatic merges and any human gates. Repeat `preflight` in the execution environment before
-building. Check newly needed resources when a node starts. A missing resource blocks the affected work.
+All three enforce the same explicit and implicit dependencies, checks and merge policy. Show the scope, worker
+limit, approval revision, budget, possible automatic merges and any human gates. Repeat `preflight` in the
+execution environment before building. Check newly needed resources when a node starts.
+A missing resource blocks the affected work.
 
 The human can run and merge authentication alone, then run contact alone or switch to the rest of the phase or
 graph. Stop the previous driver first. Resume existing branches and pull requests, skip accepted work and never
@@ -458,7 +504,7 @@ The project base can advance as features merge. Re-read the live approvals befor
 merging. Compare the relevant approvals, so an ordinary implementation merge does not invalidate the run.
 
 - An unrelated addition waits for a new run. A restart resumes the original selection.
-- Pause affected work if a contract, phase boundary or shared prerequisite changes, or a node disappears. This
+- Pause affected work if a contract, phase boundary or prerequisite changes, or a node disappears. This
   includes adding or removing a dependency in `depends_on`. Show the difference, recheck the affected specs and
   evidence, and require an explicit start on the revised scope.
   Independent work can continue only where its prerequisites still hold.
@@ -519,7 +565,7 @@ flowchart TD
     A --> C["Confirm merge on remote base"]
     W -->|Merged| C
     C --> N{"Phase complete?"}
-    N -->|No| L["Refresh graph and select next eligible feature"]
+    N -->|No| L["Refresh graph and fill free workers"]
     N -->|Yes| S["Full phase E2E regression on merged base"]
     S -->|Pass| L
     S -->|Fail or incomplete| X
@@ -530,8 +576,9 @@ flowchart TD
     X -->|No eligible work| Y["Report the blocker and stop"]
 ```
 
-The diagram shows a web project. API projects can use an isolated API deployment. Record applicability before
-the run. A missing design or a missing environment cannot silently waive a required check. A local block holds
+The diagram follows one delivery in a web project. Independent deliveries can be at different steps.
+API projects can use an isolated API deployment. Record applicability before the run.
+A missing design or a missing environment cannot silently waive a required check. A local block holds
 only its dependants. Stop with the precise question when no independent work remains. Only graph scope crosses
 a phase boundary, after both acceptance and the full phase regression.
 
@@ -550,7 +597,7 @@ A deterministic merger isolated from the driver and agents reads the trusted rul
 receives a pull request identity and expected commits, then independently verifies all of the following.
 
 - The open, non-draft pull request is for the selected node and targets the project base. The approved run and
-  current graph both authorize `auto`. Phase, shared and budget rules still hold.
+  current graph both authorize `auto`. Phase, dependency and budget rules still hold.
 - The branch leaves the graph, approved spec, AC tests, locks, gates, policy and CI workflow intact. It contains
   only the authorized feature's work. Any requested change to an approval requires a person.
 - Every unit is complete, every AC passes, the independent evaluator agrees, and no AC requires a person. There
@@ -742,31 +789,53 @@ login without a unit command. A new visual preference outside the approved desig
 
 ## The loop
 
+### Scheduling ready work
+
+The graph determines which features may start. The scheduler decides when to assign them. Start with one
+worker and use the same resolver at every concurrency limit. The parallel mode below is planned. Keep the
+limit at one until the [parallel execution tests](#steps) pass.
+
+- For a phase or graph run, `--concurrency N` caps active feature workers. Default to 1 and reject values
+  other than positive integers. A single-feature run always has one worker. Units stay sequential.
+- One driver owns the run. Whenever the graph changes or a slot opens, resume eligible work first, then
+  fill free slots in priority order. Break ties by phase list position. Never wait for a whole batch to
+  finish. A pull request waiting for CI, review or merge releases its worker. A failed check can put that
+  feature back in the queue for repair.
+- Claim each feature atomically before dispatch. Give each worker an isolated worktree and one branch.
+  Flag overlapping areas, files and services. Serialize work that needs the same exclusive resource.
+  After interruption, reconcile remote claims, branches and pull requests before reassigning work. Prevent
+  a previous writer from continuing after its claim has been reassigned.
+- Queue authorized automatic merges one at a time through the [isolated merger](#merge-policy). Confirm
+  each merge on the remote base, refresh the graph and recheck the next candidate against the latest base.
+  A human merge triggers the same refresh. A free worker alone never satisfies a dependency.
+
 ### Choosing the next action
 
-`next <feature>`, `next <phase>` and `next --graph` use the same resolver with different scopes. The first driver
-works sequentially. It asks again after every step, including a merge or a block. No agent chooses the next node.
+`next <feature>`, `next <phase>` and `next --graph` use the same resolver with different scopes. The driver
+asks again after each step, worker completion, block, check result or observed merge. No agent chooses a node.
 
 1. Refresh the graph and the selected revision's approvals. Check budget and remote availability. Stop on a global
    failure and identify what is missing. A local block affects only that work and anything waiting for it.
-2. Reconcile unfinished pushes, pull requests and merge attempts. Hand an eligible automatic merge to the merger.
+2. Reconcile unfinished pushes, pull requests and merge attempts.
+   [Check ready pull requests together](#checking-the-phase-together) before requesting an automatic merge.
    After a confirmed merge, refresh the base and recompute eligibility before doing anything else.
-3. Resume interrupted work that can advance. Otherwise take the highest-priority eligible node in scope. Skip
+3. Assign work in scope to [free workers](#scheduling-ready-work). Skip
    accepted deliveries, manual reviews, blocked nodes and nodes [waiting for prerequisites](#shared-work-comes-first).
    A single fix or change selects just its own delivery. A [labeled fix run](#working-through-github-issues)
    selects only the deliveries needed for its pinned reports. Keep the same branch, evidence and retry limits
    on resume.
-4. Follow the [feature loop](#the-feature-and-its-units). If CI is running, wait within its timeout. Fix failures on
-   the same pull request. On success, apply the merge policy. A manual review does not hold up independent work.
-5. At the end of each eligible group [check open results together](#checking-the-phase-together). If a human merge
-   is needed to advance, list the exact pull requests and stop once independent work is exhausted. Resume with the
-   same selector after the merge. Only graph scope advances automatically across accepted phases.
+4. Follow the [feature loop](#the-feature-and-its-units) per worker. Track pending CI within its timeout while
+   other work proceeds. Fix failures on the same pull request. On success, apply the merge policy.
+5. With no work to dispatch, continue tracking active workers, pending checks and merges. If only a human can
+   advance the run, list the exact blockers and stop. Resume with the same selector after the decision. Only
+   graph scope advances automatically across accepted phases.
 
 Finish when the selected results are ready or accepted and no automatic action remains. Otherwise stop with the
 reason when only a human can advance, the budget runs out or the scope ends. Never wait indefinitely for a review.
 
 Record the start and stop times in git. Count active time against the approved phase and node limits, including CI
-waits. Time stopped for a human does not count. Check remaining time before each step. On expiry, push unfinished
+waits. Count overlapping active time once against the phase and separately for each active node.
+Time stopped for a human does not count. Check remaining time before each step. On expiry, push unfinished
 work and report. Restarts grant no extra budget or retries. A lost VM costs no failed round.
 
 ### The feature and its units
@@ -916,8 +985,8 @@ To decide:
 
 Every feature pull request targets the project base. The required `check` reads the approved graph and locks from
 that base. It rejects a feature built on another open feature, any implementation changing the graph, and work
-started before its phase or shared prerequisites had landed. This includes a shared feature started before a
-`depends_on` prerequisite merged. A branch cannot promote itself to shared or auto.
+started while its phase was closed or a prerequisite was missing. Use the same implicit, direct and transitive
+prerequisites as `next` for both kinds of feature. A branch cannot promote itself to shared or auto.
 
 On the pull request combined with the latest project base, `check` requires all of the following.
 
@@ -965,14 +1034,15 @@ Not Claude Code's own auto-fix: it needs the Claude GitHub App, knows nothing of
 ### Checking the phase together
 
 Individually passing features can still collide. For a phase or graph run with at least two ready open pull requests
-in the same group, try their heads together on the current base in a disposable worktree. Run the gates and AC tests
-of the included and already merged features. Leave the base and feature branches untouched. Push nothing.
+of the same kind in the current phase, try their heads together on the current base in a disposable worktree.
+Use the set that is ready now. Never wait for unfinished branches to join it. Run the gates and AC tests of
+the included and already merged features. Leave the base and feature branches untouched. Push nothing.
 
 Report the commits tried and any conflict, failed check or skipped check. A skipped combined check holds the
 group and prevents a positive merge decision. After restoring the environment, rerun `godwit together` on the
 same commits. A combined failure needs attention even when each pull request passed alone. Never use this result
-to approve a feature, replace its own CI or satisfy a
-prerequisite. If a head or the base moves, the result applies only to the old combination.
+to approve a feature, replace its own CI or satisfy a prerequisite. If a head or the base moves, the result
+applies only to the old combination.
 
 ## Independent verification
 
@@ -1141,7 +1211,7 @@ import the ids, specs, locks and evidence in a reviewed planning pull request. R
 explicitly.
 
 Keep an immutable start record and append timing events on a separate run ref in git. The start identifies
-the run, selector, approval commit and budget. Read the pinned graph and locks at that commit. Never commit a
+the run, selector, worker limit, approval commit and budget. Read the pinned graph and locks at that commit. Never commit a
 mutable queue, current unit, PR state or CI result into the approved graph. No later step depends on local state
 in `.git/`, a conversation or a particular VM.
 
@@ -1159,14 +1229,14 @@ and exit codes. An exit describes who can advance the selected work.
 | 2 | Work remains but a decision, prerequisite merge, renewed budget or recovery is needed |
 
 A feature handed off for manual review can end its own run with 0. If its merge prevents further work in a graph
-run, that run continues with any eligible siblings and then exits 2. A combined failure needs attention. A clean
+run, that run continues with any independent eligible work and then exits 2. A combined failure needs attention. A clean
 update from the base can preserve evaluator verdicts. CI still runs on the new combination.
 
 ## Moving a run
 
-Every slice is committed and pushed. At most the current slice is lost. From a fresh clone, resume the original
+Every slice is committed and pushed. At most the current slice per worker is lost. From a fresh clone, resume the original
 run by its id and selector. Fetch the start record and remote facts, confirm the approved scope and recompute the
-next step. A feature run stays inside that feature. A graph run resumes at the first unfinished eligible work.
+next step. A feature run stays inside that feature. A graph run resumes eligible work within its worker limit.
 Never infer a new authorization from a restart.
 
 - **Cloud to terminal, with the conversation:** `claude --teleport`. It makes a copy, so the cloud session is stopped first;
@@ -1197,17 +1267,9 @@ branch may change neither.
 | Hook on how the evaluator is started | its agent definition; the CLI refuses verdicts without evidence | the main session is seen steering it |
 | A way for the builder to dispute an AC test, judged by the evaluator | the rule for a failure that comes back, with the reason in `decisions.md` | wrong tests still cost many rounds |
 | Local handoff (`handoff.md`, an exit code of its own) | an AC for a person | a project has local checks too many to do by hand |
-| Parallel development | one driver follows the eligible order | real runs justify concurrent sessions and isolated writers |
 | Dynamic workflow | the session follows `next` | a measured run benefits from dispatching several eligible nodes |
 | Graph dashboard, impact reports and cost estimates | `godwit graph --json`, graph diffs and recorded run measurements | a real planning or review task needs them |
 | Projects | a cloud session | row 9 below shows a run does not go on after a usage limit |
-
-### Later scheduling
-
-The runtime graph can expose which nodes could start together after the same prerequisites land. Flag overlapping
-areas, shared files, services and unknown resource requirements before scheduling. A future
-`/godwit:run --graph --concurrency 3` would cap workers, isolate their checkouts, claim each node once and serialize
-merges against the latest base. Keep concurrency at one until these properties are proven. Units remain sequential.
 
 ## From acproof
 
@@ -1244,12 +1306,19 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
    Build the graph schema and resolver, `godwit graph --json`, all three scopes, the unit loop, combined checks and merge
    decisions in observation mode. Use the [example graph](#the-approved-graph) to prove the following.
    - **Shared work.** Both shared pull requests can open. With one merged and one green or blocked, no run mode
-     can create a regular branch. CI refuses a premature implementation. A phase without shared work starts directly.
+     can create a regular branch. CI refuses a premature implementation. Without shared work, only
+     nodes with no unmet dependencies can start.
    - **Shared dependencies.** Try the [variant with shared components](#shared-work-comes-first). No scope can
      start or resume components before the design system merges, even with higher priority and green checks.
      CI rejects an early start. Keep settings in review, merge the design system and confirm only components
-     become eligible. Repeat with a chain and a node that needs two merges. Reject cycles, missing or repeated
-     ids, self-references, cross-phase dependencies and dependencies involving regular features.
+     become eligible.
+   - **Regular dependencies.** Try the [bookings variant](#a-feature-that-needs-two-merges) in all three scopes.
+     Before either prerequisite merges, report both. After one, name only the other. Reject early starts and
+     resumes in the CLI and CI. With both merged, start bookings while contact is in review. Repeat with a
+     chain in a phase without shared work. A blocked node holds its descendants while independent work proceeds.
+   - **Validation.** For each kind reject malformed or empty lists, missing or repeated ids, self-references,
+     cross-phase and cross-kind references and cycles. Print the cycle path. Changing a dependency during a
+     run pauses affected work. Existing graphs without `depends_on` keep their order.
    - **One feature.** After both shared merges, run authentication by itself. Its five units have separate implementation
      commits on one branch and one pull request. Merge it, run and merge contact, then run the phase. Only the
      catalogue remains to build.
@@ -1263,13 +1332,13 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
      only appear in combination, without changing the branches. Record elapsed time, retries, tokens and results.
    - **Scale.** Check all five [graph views](#keeping-a-large-graph-small) against the same full resolution.
      With 1,000 features and just two open pull requests, measure GitHub calls and the login builder's input.
-     No per-feature calls for merged work and no unrelated specs in the brief. Filtering cannot bypass shared work.
+     No per-feature calls for merged work and no unrelated specs in the brief. Filtering cannot bypass any prerequisite.
 4. **Intent verification.** Preserve original requests and review expected behaviour independently before revealing
    draft ACs. Prove the 500 TL boundary case blocks the lock. Remove a requirement, invent a business rule and
    change an approved example. Each must fail until the person resolves it and the affected mapping is current.
 5. **Independent spec review and refinement.** Implement planning, spec review, preflight, migration and setup.
    Proof: start from intent and revise one planning pull request with twenty specs across phases. Catch an undeclared
-   shared dependency, a regular feature that needs a sibling, a shared feature that needs login, contradictory ACs,
+   shared dependency, an undeclared regular dependency, a shared feature that needs login, contradictory ACs,
    a wrong stand-in and a missing secret. Reject ambiguous membership, invalid unit references and an unknown
    merge policy. After approval add two nodes in a small revision without relocking unrelated work. Set up an
    empty and an existing repository, preserve a standalone feature, and show that a secret removed after approval
@@ -1316,10 +1385,11 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
     false alarms, escaped faults, latency and cost. Replay the `rooms` question and required `skipped` and `neutral`
     checks. Each holds the delivery until resolved. Demonstrate that no observation changes the base.
 12. **Controlled automatic merges.** Compare observed decisions with human review outcomes. Test in a disposable
-    project with explicit human enablement. Prove an authorized shared merge unlocks regular work, then verify
-    the next eligible feature starts. A manual node, absent policy, human AC, spec change, unresolved decision,
-    stale head or base, failed check, disabled project or attempted self-authorization each prevents automatic
-    merge. Show that an agent cannot invoke a privileged merge or change its own authority.
+    project with explicit human enablement. Prove the last authorized shared merge unlocks regular work.
+    Verify that an automatic regular merge unlocks its dependants only when all their prerequisites have landed.
+    A manual node, absent policy, human AC, spec change, unresolved decision, stale head or base, failed check,
+    disabled project or attempted self-authorization each prevents automatic merge.
+    Show that an agent cannot invoke a privileged merge or change its own authority.
     Repeat the maintenance proof after an automatic merge. Race a human report with a merge and account for the
     report on either the open pull request or a new follow-up. A fix for a human report, in the UI or not, waits
     for a human merge on an `auto` feature, including after a restart. Leave projects in observation mode until
@@ -1328,7 +1398,13 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
     merge remotely before scheduling dependants. Run the full phase suite before advancing. Inject a phase
     regression, lose the session, repair and resume without duplicating merges or skipping checks. Show that
     an unrelated manual decision leaves eligible work free and that feature and phase scopes stop at their limits.
-14. **Separate release safeguards.** Exercise post-deployment health checks, automatic rollback and recovery
+14. **Parallel execution.** Run the [bookings variant](#a-feature-that-needs-two-merges) with limits of 1 and 3.
+    Prove the same dependency rules and deterministic choice among ready nodes at both limits. At 3, hold
+    contact open and start bookings as soon as its two prerequisites merge. Verify the worker cap, isolated
+    worktrees, exclusive resources and correct budget accounting. Race two claims, lose a worker and restart
+    the driver. Prove there is only one writer per feature and no duplicate pull request. Race two eligible
+    merges, move the base and verify each merge is serialized and rechecked against the current commits.
+15. **Separate release safeguards.** Exercise post-deployment health checks, automatic rollback and recovery
     verification in staging. Demonstrate that merge permission alone cannot deploy to production.
 
 ## Step 1: what to measure
