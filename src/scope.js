@@ -119,7 +119,9 @@ function stepAmong(project, run, pinned, log) {
     return { state: 'together', code: EXIT.AGENT, phase: inTime[0].phase, reasons: names.map((n) => `ready, and not tried together yet: ${n}`), steps: [`godwit together ${run.selector}   (with a Bash timeout of 600000 ms)`] };
   }
   const clashes = tried.filter((t) => t.result === 'failed');
-  const steps = [...new Set([...reviews.map((r) => `Read and merge ${r.url} (${r.id})`), ...held.flatMap((h) => h.steps)])];
+  const skipped = tried.filter((t) => t.result === 'skipped');
+  const reviewable = reviews.filter((r) => !skipped.some((t) => t.heads[r.id]));
+  const steps = [...new Set([...reviewable.map((r) => `Read and merge ${r.url} (${r.id})`), ...held.flatMap((h) => h.steps)])];
   const reasons = [
     ...(merged.length ? [`merged: ${merged.join(', ')}`] : []),
     ...(reviews.length ? [`ready for review: ${reviews.map((r) => r.id).join(', ')}`] : []),
@@ -129,8 +131,9 @@ function stepAmong(project, run, pinned, log) {
     ...held.flatMap((h) => h.reasons.map((r) => `${h.id}: ${r}`)),
   ];
   const ready = reviews.map((r) => r.id);
-  if (!held.length && !clashes.length) return { state: 'done', code: EXIT.DONE, reasons, steps, ready };
+  if (!held.length && !clashes.length && !skipped.length) return { state: 'done', code: EXIT.DONE, reasons, steps, ready };
   return human('needs-you', reasons, [
+    ...skipped.map((t) => `Restore the combined check for ${Object.keys(t.heads).join(', ')}, then run godwit together ${run.selector}`),
     ...clashes.map((t) => `${Object.keys(t.heads).join(', ')} do not fit together. Merge those that do; what is left is put right on the new base after that`),
     ...steps,
     `Then go on: /godwit:run ${run.selector}`,
@@ -159,9 +162,10 @@ export function runTogether(project, selector) {
   const ids = selected(pinnedGraph(project, run), selector);
   const { shown, order } = resolve(project);
   const ready = shown.nodes.filter((n) => ids.includes(n.id) && n.state === 'awaiting_review').map((n) => n.id);
-  const { due } = groupsOf(project, order, log, ready);
+  const { due, tried } = groupsOf(project, order, log, ready);
+  const retry = tried.filter((t) => t.result === 'skipped');
   const base = commitOf(project.root, project.baseRef);
-  return due.map(({ phase, heads }) => {
+  return [...due, ...retry].map(({ phase, heads }) => {
     const found = tryTogether(project, heads, [...order.finished]);
     addEvent(project, { run: run.run, do: 'together', phase, base, heads, ...found });
     return { heads, ...found };
@@ -204,12 +208,16 @@ export function runStep(project, selector) {
 
 /** Where a phase or the graph stands, without a run and without recording anything. */
 export function scopeStatus(project, selector) {
-  const { shown, order } = resolve(project);
+  const { shown, order, log } = resolve(project);
   const ids = selected(order.graph, selector);
   const nodes = shown.nodes.filter((n) => ids.includes(n.id));
   const isOpen = (n) => !['merged', 'awaiting_review'].includes(n.state);
   const canMove = nodes.some((n) => isOpen(n) && n.state !== 'waiting' && !n.need_human);
-  return { nodes, code: !nodes.some(isOpen) ? EXIT.DONE : canMove ? EXIT.AGENT : EXIT.HUMAN };
+  if (nodes.some(isOpen)) return { nodes, code: canMove ? EXIT.AGENT : EXIT.HUMAN };
+  const ready = nodes.filter((n) => n.state === 'awaiting_review').map((n) => n.id);
+  const { tried, due } = groupsOf(project, order, log, ready);
+  const problems = tried.filter((t) => t.result !== 'passed').map((t) => `Combined check ${t.result}: ${Object.keys(t.heads).join(', ')}`);
+  return { nodes, problems, code: due.length ? EXIT.AGENT : problems.length ? EXIT.HUMAN : EXIT.DONE };
 }
 
 /** Whether a selector is a phase or the graph, and not one feature. When origin does not answer, what is here decides. */

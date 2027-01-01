@@ -23,6 +23,8 @@ for the projects that use it.
   decisions that still need a person.
 - Resume after compaction, a lost VM or a usage limit with the same authority, budget and last pushed work.
 - Work the same way locally and in Claude Code cloud sessions. Support backend and web UI projects.
+- Let people decide product behaviour and exceptions up front. Once authorized, move from one verified feature
+  to the next without a review on every implementation. Require independent QA before automatic merging.
 - Spend tokens on judgment. Reuse what code or an earlier round has settled.
 
 ## Decisions
@@ -38,6 +40,9 @@ for the projects that use it.
 | A feature keeps one id. Each delivery uses one branch and one pull request to the project base. Units get separate implementation commits. | human |
 | A fix restores approved behaviour. A change revises it. Fixes for human-reported faults and all spec changes require a human merge. | human |
 | Merge policy defaults to manual. A separate deterministic process may merge explicitly authorized implementations after an observation period. Agents never merge. | human |
+| Verify the original intent independently before locking ACs. Every unresolved finding stops the affected delivery. | human |
+| Run external QA through a replaceable provider. Start with TestSprite. Require successful evidence before automatic merge. | human |
+| Automatic production deployment needs its own release policy, health checks and rollback. | human |
 | Start with one driver and one feature at a time. A later dynamic workflow can consume the same CLI decisions. | human |
 | Keep three agents. The builder runs on Sonnet, the spec reviewer and evaluator on Opus. The human opens the planning session on Opus. | human |
 | Agent definitions set the models. The driver supplies no model override. | design |
@@ -112,6 +117,48 @@ evidence. A human merge approves the revision. [Running work keeps its original 
 
 `/godwit:spec <id>` can still refine one feature or phase. It uses the same planning pull request and validation
 rules. The human can approve a small plan without writing a roadmap for the rest of the product.
+
+### Intent verification
+
+A green AC proves the implementation agrees with one interpretation. Check that interpretation against the
+original request **before locking it**. Preserve the human's words verbatim with a stable reference and revision,
+including later clarifications and approved decisions. Keep the analyst's summary separate.
+
+```mermaid
+flowchart TD
+    I["Original request and approved decisions"] --> A["Analyst"]
+    I --> R["Independent reviewer in a fresh context"]
+    A --> S["Draft spec, ACs and examples"]
+    R --> E["Record expected behaviours and boundary cases"]
+    S --> C["Compare both accounts against the request"]
+    E --> C
+    C --> Q{"Gap, contradiction or assumption?"}
+    Q -->|Yes| H["Human resolves the question"]
+    H --> I
+    Q -->|No| V["Review contracts and test the tests"]
+    V -->|Finding| H
+    V -->|Clear| L["Lock, run planning CI and request human approval"]
+```
+
+Use the spec reviewer in two passes. In the first, give it only the original sources and approved decisions.
+Withhold the analyst's interpretation, ACs, generated tests and implementation. Record its own expected outcomes,
+counterexamples and limits before revealing the draft. In the second, reconcile the two accounts and perform
+the [whole-product review](#before-approval). Agreement alone cannot settle a question the sources leave open.
+
+| Check | Evidence required before a lock |
+|---|---|
+| Traceability | Every AC points to the original wording or an explicit decision, with its expected result. |
+| Coverage | Every requested behaviour and important edge case maps to an AC or a human-approved exclusion with a reason. |
+| Assumptions | List inferred business rules, competing interpretations and any delegated choices. Record who settled each one and how. |
+| Blocking | Zero unresolved gaps, contradictions or unsupported assumptions. The CLI refuses the lock and planning CI rejects missing or stale review evidence. |
+
+Keep the mapping, independent examples and resolutions with the affected spec. Bind their revision to the lock.
+Show the differences on the planning pull request. Recheck affected mappings on refinement and on
+`/godwit:change`, preserving unrelated approvals. A human still approves changes to expected behaviour.
+
+**Acceptance example.** The request says shipping is free at 500 TL and above. The analyst writes “above 500”
+and a test charges shipping at exactly 500. The independent examples require a charge at 499.99 and free shipping
+at 500 and 500.01. Block the lock even when the draft spec, test and implementation all agree with one another.
 
 ### How to split the work
 
@@ -353,7 +400,8 @@ plan file alone.
 The CLI checks the following rules before creating or resuming a branch. Only implementations merged into the
 project base satisfy prerequisites. A merged spec or a passing pull request leaves the dependent work waiting.
 
-1. **Across phases**, every implementation in earlier phases must land before the next phase opens.
+1. **Across phases**, every implementation in earlier phases must land and the full phase regression must pass
+   on the merged base before the next phase opens.
 2. **Within shared work**, each node waits only for its `depends_on` prerequisites and their prerequisites.
    Independent shared nodes can merge in any order. Apply priority only after checking eligibility.
 3. **Regular features** wait for every shared implementation in the phase. With no shared nodes they can start
@@ -363,7 +411,7 @@ project base satisfy prerequisites. A merged spec or a passing pull request leav
 
 In the [example](#the-approved-graph), settings and the design system can both go to review. Once both merge,
 authentication, the catalogue and contact can each start from the latest project base. A manual authentication
-review leaves the catalogue and contact free to proceed. Billing waits for all five merges.
+review leaves the catalogue and contact free to proceed. Billing waits for all five merges and the MVP regression.
 
 Suppose the shared buttons and inputs need the design system's tokens and warrant a separate pull request.
 Add `shared-components` to the MVP phase's `features` list and this entry to `nodes`.
@@ -431,6 +479,62 @@ Group the run report by phase. Link the pull requests, distinguish human and aut
 reviews, blocked units, untouched features and why they wait. Include the [combined check](#checking-the-phase-together),
 budget left and how to resume. An open review must never be reported as a merge.
 
+### Autonomous delivery flow
+
+This is the target for an authorized graph run. Today the merger only reports what it would do.
+Human approval covers product intent, the plan and explicit permissions. Starting a run remains a separate choice.
+
+```mermaid
+flowchart TD
+    P["Product intent, analysis and planning"] --> I["Intent verification and independent spec review"]
+    I --> H["Human approves the plan and merge policy"]
+    H --> R["Start or resume the approved scope"]
+    R --> B["Builder works on the next eligible unit"]
+    B --> T["Gates and AC tests"]
+    T -->|Pass| E["Independent evaluator"]
+    E -->|Unit passes, more remain| B
+    E -->|Whole feature passes| PR["Open or update the pull request"]
+    T -->|Defect| F["Reproduce, add a regression and repair"]
+    E -->|Defect| F
+    E -->|Unresolved finding| X["Block this delivery and ask for a decision"]
+    PR --> CI["Build and verify the current head and base"]
+    CI -->|Pass| D["Deploy an isolated preview"]
+    CI -->|Product defect| F
+    CI -->|Skipped, neutral or unavailable| X
+    D -->|Unavailable| X
+    D --> U["UI-Verify against approved design when applicable"]
+    D --> Q["External QA with TestSprite"]
+    CI --> G["Regression tests for finished features"]
+    U --> V{"All required evidence current and successful?"}
+    Q --> V
+    G --> V
+    V -->|Product defect| F
+    F -->|Within budget| B
+    F -->|Limit reached| X
+    V -->|Incomplete or disputed| X
+    V -->|Yes| M{"Combined checks and merge policy permit auto?"}
+    M -->|Manual review| W["Await human merge"]
+    M -->|Unresolved combined check| X
+    M -->|Yes| A["Isolated merger rechecks and merges"]
+    A --> C["Confirm merge on remote base"]
+    W -->|Merged| C
+    C --> N{"Phase complete?"}
+    N -->|No| L["Refresh graph and select next eligible feature"]
+    N -->|Yes| S["Full phase E2E regression on merged base"]
+    S -->|Pass| L
+    S -->|Fail or incomplete| X
+    L -->|Work in scope| B
+    L -->|Scope complete| Z["Report verified results and stop"]
+    X -->|Independent work remains| L
+    W -->|Independent work remains| L
+    X -->|No eligible work| Y["Report the blocker and stop"]
+```
+
+The diagram shows a web project. API projects can use an isolated API deployment. Record applicability before
+the run. A missing design or a missing environment cannot silently waive a required check. A local block holds
+only its dependants. Stop with the precise question when no independent work remains. Only graph scope crosses
+a phase boundary, after both acceptance and the full phase regression.
+
 ### Merge policy
 
 The human always merges setup, planning and policy changes. Each implementation defaults to manual review.
@@ -450,7 +554,9 @@ receives a pull request identity and expected commits, then independently verifi
 - The branch leaves the graph, approved spec, AC tests, locks, gates, policy and CI workflow intact. It contains
   only the authorized feature's work. Any requested change to an approval requires a person.
 - Every unit is complete, every AC passes, the independent evaluator agrees, and no AC requires a person. There
-  are no open decisions, conflicts, unresolved review requests or outstanding combined failures affecting it.
+  are no open decisions, evaluator blockers, unresolved QA findings, conflicts or unresolved review requests.
+  Every applicable combined check has passed for the current group. [Independent verification](#independent-verification)
+  is mandatory for automatic merging. A passing local verdict or a high aggregate pass rate cannot substitute for it.
 - There is no pending human report and this delivery has no [fix for a human-reported fault](#fixing-approved-behaviour).
   Recheck that condition immediately before merging, even if CI passed before the report arrived.
 - All required checks, including any required preview, passed for the exact head and base being merged. Repository
@@ -629,7 +735,8 @@ login without a unit command. A new visual preference outside the approved desig
 | CLI | Resolve the graph, choose work, check locks, run gates, verify evidence and compute eligibility |
 | Agents | Spec reviewer, builder and evaluator. Each reads only the material needed for its task. |
 | Hooks | Refuse unauthorized edits, agent merges and premature stops |
-| CI | Enforce approvals and test the proposed combination. Run no agent. |
+| CI | Enforce approvals and test the proposed combination. Run ordinary checks without agents. |
+| Verification providers | Run approved suites on isolated deployments and publish evidence from a trusted job. |
 | Merger | Recheck authorization and land only an eligible implementation |
 | Optional clients | A dynamic workflow can dispatch CLI steps. A dashboard can display the runtime graph. |
 
@@ -728,7 +835,32 @@ So the evaluator also starts small:
 An automated regression for a fault the evaluator finds follows the same [test-first repair](#fixing-approved-behaviour)
 as a human report. If only a person can check the result, require manual verification.
 
-Two rules end a loop that gets nowhere, both as `blocked`, with the decision it needs written down:
+**Every unresolved finding blocks delivery.** The evaluator reports three kinds of results. Leave personal
+preferences and subjective improvement suggestions out of the evaluation.
+
+| Field | What to record | What follows |
+|---|---|---|
+| `verdicts` | Pass or fail for each AC judged, with the observed and expected behaviour | A failure goes back to the builder for repair |
+| `faults` | A stack or quality violation with the exact rule it breaks | The builder repairs the violation |
+| `blockers` | A suspected spec error, missing business rule or ambiguity, with the input, observation, alternatives and question | Stop immediately for a human decision |
+
+Keep `untouched` for the reasons an earlier verdict still applies. Remove evaluator `notes` entirely from the
+input schema, evidence format, prompts, examples and pull request output. Remove the compatibility code that
+converts notes to blockers. Reject obsolete submissions, including `"notes": []`, with a clear error. Never
+silently discard a finding. Before removing the conversion, review outstanding notes on open deliveries and
+record unresolved questions as blockers in fresh evidence. Leave merged history intact.
+
+One blocker is enough to stop the unit,
+fail CI and put the question first on the blocked pull request, even if all individual ACs pass. Persist it for
+that approval across pushes, reruns and restarts. A human can correct the spec through `/godwit:change` or confirm
+the existing rule through a fresh approval. Require fresh verification and evaluation before proceeding. Preserve
+the regression coverage of already merged features. Apply the same rule to unresolved external QA findings.
+
+**Regression case from step 3.** The `rooms` spec treated `ŞİŞLİ` and `şişli` as distinct. The evaluator noticed and
+the human corrected it. Reproduce the original all-green verdict with that question. Expect a blocked delivery,
+then verify the approved Turkish case comparison and exercise it again through the API.
+
+Two further rules end a loop that gets nowhere, both as `blocked`, with the decision it needs written down:
 
 - the feature used up its rounds. A round is a failed result in `evidence/`, so a usage limit or a lost VM costs none
 - a failure came back after a fresh builder, given its output, had tried to fix it
@@ -760,7 +892,7 @@ Today a human merges every pull request, so a false verdict misleads a person bu
 | C. CI starts the evaluator for every round, and only its verdicts count | made-up verdicts | a wait for CI in every round, and a Claude credential in CI |
 | D. The rounds stay as they are; CI starts the evaluator once more on the final commit | made-up verdicts, before the merge | one more evaluation for each pull request, and a Claude credential in CI |
 
-**Proposal:** A now. D before [step 7](#steps), required for nodes with `"merge_policy": "auto"` and optional for the
+**Proposal:** A now. D before [step 12](#steps), required for nodes with `"merge_policy": "auto"` and optional for the
 rest. B is out.
 
 C and D hold only under these conditions:
@@ -811,11 +943,15 @@ branch and require CI on the new combination before merging. A conflict needs a 
 Never import an open feature branch to resolve it.
 
 Opening the pull request does not finish the feature. `next` waits for `check` and all checks required by the
-project base, including any required preview.
+project base, including required preview and QA checks. In `src/github.js` only `success` counts as passed.
+A required `skipped` or `neutral` result immediately yields `ci-incomplete`, names the check and commit, blocks
+the node and prevents a positive merge decision. Restore the check and rerun it. No code repair is charged.
+Optional unrelated checks do not acquire authority. Test both branch protection and rulesets.
 
 | CI | `next` says |
 |---|---|
 | running | wait: the CLI asks GitHub (`gh api`) until there is a result. No agent works meanwhile |
+| skipped or neutral | hold for a successful required run on this revision |
 | failed | fix, verify, let the evaluator judge the diff, push to the same pull request |
 | failed after 3 fixes | `blocked`. The CLI counts the failed results on GitHub, so no counter is kept |
 | no result in time, or GitHub does not answer | the human's, and not counted as a failure |
@@ -832,9 +968,121 @@ Individually passing features can still collide. For a phase or graph run with a
 in the same group, try their heads together on the current base in a disposable worktree. Run the gates and AC tests
 of the included and already merged features. Leave the base and feature branches untouched. Push nothing.
 
-Report the commits tried and any conflict, failed check or skipped check. A combined failure needs attention even
-when each pull request passed alone. Never use this result to approve a feature, replace its own CI or satisfy a
+Report the commits tried and any conflict, failed check or skipped check. A skipped combined check holds the
+group and prevents a positive merge decision. After restoring the environment, rerun `godwit together` on the
+same commits. A combined failure needs attention even when each pull request passed alone. Never use this result
+to approve a feature, replace its own CI or satisfy a
 prerequisite. If a head or the base moves, the result applies only to the old combination.
+
+## Independent verification
+
+Use the same contract for initial deliveries, repairs and changes. Keep the existing checks when adding a provider.
+The following table defines what each layer must establish before an automatic merge.
+
+| Layer | Question | Required evidence |
+|---|---|---|
+| Intent verification | Did we understand the request? | Complete two-way mapping and zero unresolved assumptions |
+| AC tests | Does every testable criterion hold? | 100% of due tests passed, with every required case present |
+| Evaluator | What did the tests miss? | Every due verdict passes, no faults, blockers, human ACs or open product decisions |
+| UI-Verify | Does the UI match the approved Figma or Penpot design? | All applicable measurements pass at the agreed viewports |
+| External QA | Do browser journeys and API interactions deliver the intended outcome? | Every required scenario passes on the candidate deployment |
+| Regression | Did previously delivered behaviour change? | All finished features' tests and the project's regression gates pass |
+| Combined checks | Can the ready features work together? | Successful result for the applicable heads and current base |
+| CI and merger | Is this the exact revision we can land? | All required checks succeeded for the same head, base and approval, with zero skipped cases |
+
+### TestSprite as the first provider
+
+Keep the core independent of the vendor. A separate integration runs a pinned provider CLI and publishes a required
+GitHub check. Godwit consumes the check and verified evidence under the policy approved on the base. A replacement
+must satisfy the same contract. Adding a provider, changing its scope or making it optional needs human review.
+
+Proposed policy example for a web project, shown in YAML. This is a design for the adapter. The existing
+`architecture.md` schema will need to reference the approved configuration and its revision.
+
+```yaml
+verification:
+  providers:
+    - name: ui-verify
+      required: true
+
+    - name: testsprite
+      required: true
+      target: preview
+      suites:
+        - critical-journeys
+        - feature
+        - regression
+
+  on_failure: repair
+  on_unavailable: block
+  max_retries: 3
+```
+
+1. **Plan independently.** Supply the original request, approved business rules, PRD, user journeys and API
+   contracts. Ask for positive, negative and boundary examples before exposing the AC list. Use a real preview
+   to discover reachable screens, forms, errors, authentication flows and API calls. Check results across steps,
+   including persisted state. A behaviour inferred from the running product is a hypothesis. Compare it to
+   the original sources before accepting it. Resolve gaps under [intent verification](#intent-verification).
+2. **Freeze expectations.** Review the intended scenarios during planning. Pin required case IDs, expected
+   outcomes, steps, test revision, data and environment policy. Use a reviewed export or a verifiable revision
+   if remote cases can change in place. Fail closed if the adapter cannot establish which suite ran. No builder,
+   self-healing step or new generation may weaken an assertion, remove a case or rewrite the baseline to pass.
+   New exploratory findings follow the same blocking rules. Changes to expectations require a person.
+3. **Deploy and run.** Wait for core build checks, then for the preview to be reachable. Resolve the exact
+   head and base to an immutable deployment. Reject a stale or retargeted URL. Use isolated test accounts,
+   synthetic data and resettable fixtures. Keep provider secrets, reporting credentials and production access
+   out of feature code. Allow only approved data to leave the project. Redact sensitive artifacts.
+4. **Collect evidence.** Use the [TestSprite CLI](https://docs.testsprite.com/cli/getting-started/overview)
+   to run saved cases, wait for completion and read JSON results and exit codes. Record the provider, suite
+   revision, deployment, head, base, approval, run ID, expected and executed case IDs, outcomes, duration and cost.
+   Link the report, browser video, screenshots and relevant HTTP requests and responses from the pull request.
+   Preserve each attempt. A trusted job verifies the evidence and publishes a distinct required status, such as
+   `godwit external QA`. A PR comment or a summary percentage cannot authorize a merge.
+5. **Decide.** Match the complete expected set exactly once per attempt. Missing, duplicate, unknown, skipped,
+   blocked or inconclusive cases, zero required cases executed, absent evidence or a stale revision prevent
+   success. Require an explicit successful result for every required case and verify the check's issuing identity.
+   Revalidate just before merge. A moved head or base invalidates the deployment and its results.
+
+The [GitHub integration](https://docs.testsprite.com/web-portal/integrations/github-integration) can trigger
+tests when a preview is ready. Its pull request trigger can report by comment. Use one execution path per candidate
+to avoid duplicate runs and charges. Keep the deployment trigger separate from the final QA check so neither
+waits on itself. See the [testing lifecycle](https://docs.testsprite.com/web-portal/concepts/testing-lifecycle)
+and [review of proposed expectations](https://docs.testsprite.com/web-portal/core/ui/agent-plan).
+
+### When to run and how to recover
+
+- **Each unit and commit.** Keep the existing local loop and required CI. Run design measurements as AC tests
+  where applicable. Reuse them in evaluation. Avoid running the full paid suite on each intermediate push.
+- **Feature ready for merge.** Run critical journeys, feature scenarios and affected cross-feature regressions
+  on the current preview. Check both UI and API where the journey spans them. For example, submit an order at the
+  shipping threshold, reload it and compare the displayed and persisted totals.
+- **Phase boundary.** Run the full end-to-end regression suite on an isolated deployment of the merged remote
+  base. Store the result against that revision. A failed or missing run blocks phase advancement and release.
+  A repair to merged work gets a follow-up pull request. Recheck the phase on the corrected base.
+- **Confirmed product failure.** Reproduce it, add a failing regression, fix it on the same open pull request,
+  verify, evaluate, redeploy and rerun the required suites. Limit repairs to three retries within the existing CI
+  and time budgets. Share the count across restarts. A fourth failure blocks the delivery.
+- **Unavailable or disputed.** Provider outage, exhausted credits, timeout, invalid credentials, broken fixtures,
+  inconsistent reruns or an ambiguous expectation block that delivery. Never turn an outage into a product fix
+  or retry until green. Restore the environment or resolve the decision and obtain fresh evidence. Independent
+  eligible work can proceed. A person must approve any change of coverage or policy.
+
+### Observation and rollout
+
+Measure the baseline and the proposed decision on the same pull requests while people still merge. For each
+provider track confirmed defects that escaped all earlier layers, false positives, inconsistent outcomes on the
+same revision, missed defects found by humans or after merge, duration, credits and cost per delivery. Record
+what would have merged and which check changed that outcome. Agree on acceptable reliability, cost and latency
+before enabling automation. A missed critical defect reopens the rollout decision. Rehearse failure, recovery,
+credential isolation and revocation in a disposable project first.
+
+### Production release
+
+A merge authorizes the next eligible build. Production deployment is a separate opt-in workflow. Promote only a
+verified artifact tied to an accepted revision. Check service health, critical journeys and error rates after
+deployment against the release policy. On a failed health check, halt rollout, restore the last known healthy
+version, verify recovery and record the incident. If safe rollback is unavailable, block unattended release
+and require a recovery decision. Test both paths in staging before granting release authority.
 
 ## Previews: a plugin of its own
 
@@ -869,8 +1117,8 @@ result. The preview adds where to try them; merging signs them off, so there is 
 The preview credentials cannot reach production, and a preview never uses production's data: `deploy` runs the pull
 request's own code.
 
-A project that makes `preview` a required check has the agent fix a failed deploy like any failed check. The price: an
-outage of the platform can use up the 3 fixes. Not required, a failed deploy is only shown on the pull request.
+Require a successful preview when QA depends on it. A reproducible deployment defect enters the repair loop.
+A platform outage blocks verification until service returns. It consumes no code repair attempts.
 
 Proof: in a sample web project without godwit, a pull request gets an address that is updated by a new commit and gone
 after the merge. In one with godwit and `preview` required, a deploy that fails is fixed by the run.
@@ -881,8 +1129,9 @@ after the merge. In one with godwit and `preview` required, a deploy that fails 
 architecture.md             project gates, quality policy and approved merge controls
 docs/features/graph.json    product, ordered phases, feature nodes and permissions
 docs/features/<id>/
+  intent.md                 original sources, decisions, independent examples and AC mapping
   spec.md                   behaviour, contracts and ACs by unit
-  lock.json                 approval hashes for the spec, tests and gates, with any requested change
+  lock.json                 approval hashes for intent, spec, tests, QA expectations and gates, with any change
   decisions.md              open choices on the branch until the pull request records them
   evidence/                 test results and verdicts, including failures, by delivery, unit and commit
 ```
@@ -931,7 +1180,8 @@ Setup writes the project policy as Markdown. The CLI reads it against a schema w
 The project states its stack: one choice per job, and what is never added. The builder keeps to it, and the evaluator
 can cite it. The project states its layers, gates, test roots, commands for one or many test files, how to exercise the product
 and which checks require a person. Name where ordinary regression tests can be added outside locked AC roots and
-which gate runs them. A rule a tool can check is a gate. The evaluator can block only on a cited rule.
+which gate runs them. A rule a tool can check is a gate. A policy fault requires a cited rule.
+An unresolved product finding blocks separately, even if it violates no written rule.
 
 Project merge controls start in observation mode. Enabling or disabling automatic merging requires a human-reviewed
 policy change on the project base. Keep this permission separate from the locked build and test commands. A feature
@@ -966,12 +1216,16 @@ merges against the latest base. Keep concurrency at one until these properties a
   examples for the evaluator, the CI check, ui-verify, the backend and web stack contracts.
 - **Dropped:** iOS, the ledgers in `.git/`, the Stop hook as the loop, the extension system (`ui` and `pr` move into the
   core), `bin/`, `gh pr` (the cloud's GitHub proxy blocks GraphQL; `gh api` REST calls work).
-- **Open:** acproof-design (the locked design system) comes in with step 8 or stays out.
+- **Open:** acproof-design (the locked design system) comes in with step 9 or stays out.
 
 ## Steps
 
 **Step 3 is the next priority.** Each step ends with its proof. Keep merges under human control while measuring
-the automatic decisions. Enabling them requires the separate proof in step 7.
+the automatic decisions. Enabling them requires the separate proof in step 12.
+
+The path to autonomous delivery runs through intent verification, independent spec review, previews,
+UI-Verify, external QA, observation, controlled automatic merges and finally autonomous graph completion.
+The earlier observations in step 3 supply the baseline. Repeat them with the full verification stack in step 11.
 
 1. **Cloud probe.** Measure what the docs do not say (table below).
    Proof: every row has a measured answer for local and cloud, and this plan is changed where one contradicts it. The
@@ -985,7 +1239,7 @@ the automatic decisions. Enabling them requires the separate proof in step 7.
    check that fails only in CI is fixed on the same pull request without a human.
    How long it ran, its rounds, its compactions, the tokens of the main session and of each agent per round, the evaluator's
    context at its start and end (18 and 76 thousand tokens in `book-room`), and where it went wrong are written down
-   here: they decide what step 5 adds.
+   here: they decide what step 6 adds.
 3. **The approved graph and the execution loop.** Start with an approved fixture and the existing feature loop.
    Build the graph schema and resolver, `godwit graph --json`, all three scopes, the unit loop, combined checks and merge
    decisions in observation mode. Use the [example graph](#the-approved-graph) to prove the following.
@@ -1010,15 +1264,21 @@ the automatic decisions. Enabling them requires the separate proof in step 7.
    - **Scale.** Check all five [graph views](#keeping-a-large-graph-small) against the same full resolution.
      With 1,000 features and just two open pull requests, measure GitHub calls and the login builder's input.
      No per-feature calls for merged work and no unrelated specs in the brief. Filtering cannot bypass shared work.
-4. **Intent and refinement.** Implement planning, spec review, preflight, migration and setup.
+4. **Intent verification.** Preserve original requests and review expected behaviour independently before revealing
+   draft ACs. Prove the 500 TL boundary case blocks the lock. Remove a requirement, invent a business rule and
+   change an approved example. Each must fail until the person resolves it and the affected mapping is current.
+5. **Independent spec review and refinement.** Implement planning, spec review, preflight, migration and setup.
    Proof: start from intent and revise one planning pull request with twenty specs across phases. Catch an undeclared
    shared dependency, a regular feature that needs a sibling, a shared feature that needs login, contradictory ACs,
    a wrong stand-in and a missing secret. Reject ambiguous membership, invalid unit references and an unknown
    merge policy. After approval add two nodes in a small revision without relocking unrelated work. Set up an
    empty and an existing repository, preserve a standalone feature, and show that a secret removed after approval
    stops the affected work.
-5. **Hold without a human.** The rule for a failure that comes back, the builder's reason in `decisions.md` when an AC test
+6. **Hold without a human.** The rule for a failure that comes back, the builder's reason in `decisions.md` when an AC test
    is wrong, the other two hooks, and what the runs so far showed is missing.
+   Remove evaluator `notes` and its compatibility path. Prove that `godwit judge` rejects both empty and populated
+   `notes` without recording a verdict. Replay the [rooms case](#what-the-evaluator-does) with a blocker and
+   passing ACs. Verify that no rerun clears the question before a human decision.
    Proof: a run killed in the middle is finished by a new session in a fresh clone, once in the cloud and once in a local
    terminal. A feature that cannot be built ends `blocked`, with its question in a draft pull request. A session
    that skips steps on purpose never reaches "done". A planted wrong AC test ends `blocked` before the fifth round, and the
@@ -1026,7 +1286,7 @@ the automatic decisions. Enabling them requires the separate proof in step 7.
    Add a node while a run is active, revise a contract and revoke merge authority. A fresh clone must respect the
    original scope, pause affected work and honor the revocation. Expiring the budget and restarting grants no more
    time. Recover after a lost push or merge response without duplicate branches, pull requests or merges.
-6. **Maintenance.** Implement `/godwit:fix`, extend `/godwit:change` and show follow-ups in `/godwit:status`.
+7. **Maintenance.** Implement `/godwit:fix`, extend `/godwit:change` and show follow-ups in `/godwit:status`.
    - Report a login bug by pull request number and description, then report a different fault after merge by
      feature id and free text alone. Try both quoted and unquoted ids without a GitHub issue. Prove the first
      fix keeps its pull request and the second opens a new one. Both keep the graph and locks byte-for-byte intact.
@@ -1041,20 +1301,35 @@ the automatic decisions. Enabling them requires the separate proof in step 7.
      Show that a new login method calls for a unit on the same node, while a separate capability goes to planning.
    - Resume a follow-up from a fresh clone. An earlier passing delivery cannot satisfy the new report. Compare
      files touched, evaluator input and tokens with the initial implementation.
-7. **Controlled automatic merges.** Compare observed decisions with human review outcomes. Test in a disposable
-   project with explicit human enablement. Prove an authorized shared merge unlocks regular work, then complete
-   two fully authorized phases without a person between them. A manual node, absent policy, human AC, spec change,
-   unresolved decision, stale head or base, failed check, disabled project or attempted self-authorization each
-   prevents automatic merge. Show that an agent cannot invoke a privileged merge or change its own authority.
-   Repeat the maintenance proof after an automatic merge. Race a human report with a merge and account for the
-   report on either the open pull request or a new follow-up. A fix for a human report, in the UI or not, waits
-   for a human merge on an `auto` feature, including after a restart. Leave projects in observation mode until
-   their owners opt in.
-8. **UI and browser feedback.** Add ui-verify to the AC tests for projects with a Figma or Penpot design. The CLI
+8. **Preview deployment.** Prove the [preview contract](#previews-a-plugin-of-its-own) on a web project and
+   an isolated API target. Update the pull request during a deployment, reject the old target and clean up on close.
+9. **UI and browser feedback.** Add ui-verify to the AC tests for projects with a Figma or Penpot design. The CLI
    and CI run it without tokens. The evaluator reuses those measurements.
    Proof: find and fix a design mismatch. Report an off-screen login button by feature id and by pull request
    number with a screenshot. Reproduce at 390 × 844, test the fix, verify it independently and show both images
    and the current preview. Require a human merge on an `auto` feature. A failure to reproduce cannot pass as fixed.
+10. **External QA integration with TestSprite.** Prove the [provider contract](#independent-verification) on a
+    browser journey and API workflow. Plant a defect that passes the original ACs. Capture it on the preview,
+    repair it and catch its reintroduction. Reject a modified suite, skipped or missing case, stale deployment,
+    unavailable provider, depleted credits and a forged success comment. Show that unrelated work continues.
+11. **Auto-merge observation mode.** Compare against human reviews and the step 3 baseline. Report unique defects,
+    false alarms, escaped faults, latency and cost. Replay the `rooms` question and required `skipped` and `neutral`
+    checks. Each holds the delivery until resolved. Demonstrate that no observation changes the base.
+12. **Controlled automatic merges.** Compare observed decisions with human review outcomes. Test in a disposable
+    project with explicit human enablement. Prove an authorized shared merge unlocks regular work, then verify
+    the next eligible feature starts. A manual node, absent policy, human AC, spec change, unresolved decision,
+    stale head or base, failed check, disabled project or attempted self-authorization each prevents automatic
+    merge. Show that an agent cannot invoke a privileged merge or change its own authority.
+    Repeat the maintenance proof after an automatic merge. Race a human report with a merge and account for the
+    report on either the open pull request or a new follow-up. A fix for a human report, in the UI or not, waits
+    for a human merge on an `auto` feature, including after a restart. Leave projects in observation mode until
+    their owners opt in.
+13. **Autonomous graph completion.** Run two authorized phases without a human between them. Confirm every
+    merge remotely before scheduling dependants. Run the full phase suite before advancing. Inject a phase
+    regression, lose the session, repair and resume without duplicating merges or skipping checks. Show that
+    an unrelated manual decision leaves eligible work free and that feature and phase scopes stop at their limits.
+14. **Separate release safeguards.** Exercise post-deployment health checks, automatic rollback and recovery
+    verification in staging. Demonstrate that merge permission alone cannot deploy to production.
 
 ## Step 1: what to measure
 

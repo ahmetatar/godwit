@@ -52,8 +52,8 @@ const COMMANDS = {
       const id = selectorOf(positionals, values, this.usage);
       const project = openProject(cwd);
       if (isScope(project, id)) {
-        const { nodes, code } = scopeStatus(project, id);
-        print(...nodes.flatMap((n) => [`${n.id}: ${line(n)}`, ...n.reasons.map((r) => `  - ${r}`)]));
+        const { nodes, code, problems = [] } = scopeStatus(project, id);
+        print(...nodes.flatMap((n) => [`${n.id}: ${line(n)}`, ...n.reasons.map((r) => `  - ${r}`)]), ...problems);
         return code;
       }
       const { state, code, reasons, local } = nextStep(project, id);
@@ -151,7 +151,7 @@ const COMMANDS = {
     run({ cwd, positionals, values }) {
       const results = runTogether(openProject(cwd), selectorOf(positionals, values, this.usage));
       print('', ...(results.length ? results.flatMap((r) => [`${Object.keys(r.heads).join(', ')}: ${r.result}`, ...bullets([...r.problems, ...r.notes])]) : ['Nothing to try together.']));
-      return results.some((r) => r.result === 'failed') ? EXIT.AGENT : EXIT.DONE;
+      return results.some((r) => r.result !== 'passed') ? EXIT.AGENT : EXIT.DONE;
     },
   },
   check: {
@@ -240,6 +240,7 @@ function onBranch(project, id) {
   requireBase(project);
   requireBranch(project, id);
   const local = stateAt(project, 'HEAD', id);
+  if (local.name === 'blocked') throw new GodwitError(`${id} needs a decision. godwit next ${id} says what to do.`, EXIT.HUMAN);
   if (['unlocked', 'broken'].includes(local.name)) throw new GodwitError(`${id} is ${local.name}. godwit next ${id} says what to do.\n${bullets(local.reasons).join('\n')}`);
   return { local, commit: git(project.root, 'rev-parse', 'HEAD') };
 }

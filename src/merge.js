@@ -54,6 +54,7 @@ export function mergeDecision(project, id, { order, pinned, log, time }) {
     [comments, 'its code has review comments, and GitHub does not say here whether they are settled'],
     [!isWhole, 'it has more reviews than were read'],
     [clash?.result === 'failed', `it fails together with ${Object.keys(clash?.heads ?? {}).filter((other) => other !== id).join(', ')}`],
+    [clash?.result === 'skipped', 'the combined check was skipped'],
     // whether what was checked is what would be merged
     [checks.length, `not passed: ${checks.map((c) => `${c.name} (${c.state})`).join(', ')}`],
     [!isAncestor(root, baseRef, ref), `${baseRef} has moved since its checks ran`],

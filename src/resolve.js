@@ -24,6 +24,7 @@ const STEPS = {
   conflict: ['building', 'fix'],
   'waiting-for-ci': ['waiting_for_ci', 'wait'],
   'ci-silent': ['waiting_for_ci', null],
+  'ci-incomplete': ['blocked', null],
   'base-broken': ['blocked', null],
   blocked: ['blocked', 'open_pr'],
   done: ['awaiting_review', 'review'],
@@ -78,7 +79,7 @@ export function resolve(project) {
     return { ...phase, budget_minutes: limit, spent_minutes, left_minutes: limit && Math.max(limit - spent_minutes, 0), total: features.length, merged, accepted: merged === features.length };
   });
   const shown = { product: graph.product, revision: lastTouching(root, baseRef, GRAPH), base: commitOf(root, baseRef), phases, nodes };
-  return { shown, order };
+  return { shown, order, log };
 }
 
 /** Where the work on a node's branch stands. */

@@ -13,6 +13,7 @@ export const MAX_ROUNDS = 5;
  * Where a feature stands in one commit, by its files alone:
  *   unlocked  it has no lock.json
  *   broken    the branch changed what is not its to change
+ *   blocked   an evaluator finding needs a human decision on this approval
  *   unbuilt   no test result for this code
  *   failing   the tests or the evaluator found a fault in this code
  *   unjudged  the tests pass; the evaluator has not judged this code
@@ -43,8 +44,12 @@ export function stateAt(project, ref, id) {
   const { due } = progress;
   const spec = { ...whole, acs: whole.acs.filter((ac) => due.includes(ac.unit)) };
   const last = (change ? all : records).findLast((r) => r.kind === 'verdicts' && commitOf(project.root, r.commit)) ?? null;
-  const before = last && last.lock !== lock.hash ? { ...last, acs: stillAsked(project, ref, id, spec, last) } : last;
+  const before = last?.blockers?.length ? null
+    : last && last.lock !== lock.hash ? { ...last, acs: stillAsked(project, ref, id, spec, last) } : last;
   const found = { ...progress, spec, before };
+  // A new commit, a test rerun or another verdict cannot settle a product question.
+  const unresolved = records.filter((r) => r.kind === 'verdicts' && r.blockers?.length);
+  if (unresolved.length) return at('blocked', unresolved.flatMap(failures), found);
   const holds = (kind, ids) => (r) => r.kind === kind && sameUnits(r, due) && sameIds(r, ids) && carries(project.root, r.commit, ref, project.baseRef, isNote(id));
   const tests = records.findLast(holds('tests', testedAcs(spec))) ?? null;
   if (!tests) return at('unbuilt', [], found);

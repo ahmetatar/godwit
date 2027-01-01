@@ -62,3 +62,20 @@ test('a pull request that conflicts with the base goes back to the builder', () 
   assert.equal(p.status(), 'conflict 1');
   assert.match(p.godwit(['brief', 'builder', 'orders']).out, /git merge origin\/main/);
 });
+
+test('only success satisfies a required check, skipped or neutral stops without a code fix', () => {
+  open();
+  p.hub((h) => { h.rules = ['external QA']; });
+  p.ci('success');
+  p.ci('skipped', 'unrelated');
+  for (const result of ['skipped', 'neutral']) {
+    p.ci(result, 'external QA');
+    assert.equal(p.status(), 'ci-incomplete 2');
+    assert.match(p.next('orders').out, new RegExp('external QA was ' + result));
+    assert.match(p.godwit(['graph', '--blocked']).out, /orders/);
+  }
+  p.ci('success', 'external QA');
+  assert.equal(p.status(), 'done 0');
+  p.ci('skipped');
+  assert.equal(p.status(), 'ci-incomplete 2');
+});

@@ -63,7 +63,8 @@ const live = (project) => {
 /** Why no feature can pass now: the base fails its own check, which runs when something is merged into it. Else null. */
 export function brokenBase({ root, baseRef }, slug) {
   const head = commitOf(root, baseRef);
-  const [{ state, url }] = checksOn(slug, head, [CHECK]);
+  const [{ state, result, url }] = checksOn(slug, head, [CHECK]);
+  if (state === 'incomplete') return `${CHECK} was ${result} on ${baseRef} (${short(head)}, ${url ?? 'no address'})`;
   return state === 'failed' ? `${CHECK} fails on ${baseRef} itself (${short(head)}, ${url ?? 'no address'})` : null;
 }
 
@@ -110,6 +111,7 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
     ].filter(([, files]) => files.length).map(([ref, files]) => restore(root, ref, files));
     return agent('broken', local.reasons, [back.join(' && '), commitRestored], { local });
   }
+  if (local.name === 'blocked') return blocked(id, local, local.reasons, hub().pullOf(branch));
   if (local.name !== 'passed' && local.name !== 'unjudged' && local.rounds >= MAX_ROUNDS) {
     const { pullOf } = hub();
     return blocked(id, local, [`${local.rounds} rounds failed`, ...(local.reasons.length ? local.reasons : [local.records.some((r) => sameWork(r, local)) || !local.unit ? 'the last fix was not verified' : `its unit ${local.unit} is not built`])], pullOf(branch));
@@ -148,6 +150,10 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
     if (reason) return baseFails(reason, { pull });
     return agent('outdated', [...reasons, `${baseRef} has moved since the pull request was checked`], [`git merge --no-edit ${baseRef}`], { local, pull });
   }
+  const incomplete = checks.filter((c) => c.state === 'incomplete');
+  if (incomplete.length) return human('ci-incomplete', [
+    ...incomplete.map((c) => `CI: ${c.name} was ${c.result} on ${short(head)} (${c.url ?? 'no address'})`), ...reasons,
+  ], [`Make the required checks run on ${pull.url}, then resume.`], { local, pull });
   if (failed.length) return agent('ci-failed', reasons, build, { local, pull, failed });
   const running = checks.filter((c) => c.state === 'running').map((c) => c.name);
   if (running.length) {

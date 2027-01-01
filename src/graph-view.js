@@ -39,7 +39,8 @@ function details(project, { id, state, branch }) {
   const ref = branch && state !== 'merged' ? `origin/${branch}` : project.baseRef;
   const { acs } = specAt(project, ref, id);
   const units = [...new Set(acs.map((ac) => ac.unit))].map((unit) => ({ id: unit, acs: acs.filter((ac) => ac.unit === unit).map((ac) => ac.id) }));
-  const evidence = evidenceAt(project, ref, id).map((record) => ({ file: `${paths(id).evidence}/${record.name}.json`, commit: record.commit, failures: failures(record) }));
+  const evidence = evidenceAt(project, ref, id, { merged: state === 'merged' })
+    .map((record) => ({ file: `${paths(id).evidence}/${record.name}.json`, commit: record.commit, failures: failures(record) }));
   return { units, evidence };
 }
 

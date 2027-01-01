@@ -7,13 +7,18 @@ import { FEATURES, branchOf, paths } from './project.js';
 /**
  * evidence/NNN-<kind>-<commit>.json, one file per result, failed ones too; never changed afterwards.
  *   tests     { kind, commit, lock, units, at, gates: [{ command, code, output }], acs: [{ id, runs: [{ command, code, output }] }] }
- *   verdicts  { kind, commit, lock, units, at, acs: [{ id, verdict, reason, commit }], faults: [{ rule, what }], notes: [] }
+ *   verdicts  { kind, commit, lock, units, at, acs: [{ id, verdict, reason, commit }], faults: [{ rule, what }], blockers: [] }
  * `lock` is the hash of the lock.json it was made for, `units` the units whose ACs were due. Whether it passed is computed, not stored.
  */
 
 /** The feature's results in a commit, oldest first; a file that is not one of them is left out. */
-export function evidenceAt(project, ref, id) {
-  return recordsIn(project, ref, filesAt(project.root, ref, paths(id).evidence).sort());
+export function evidenceAt(project, ref, id, { merged = false } = {}) {
+  const records = recordsIn(project, ref, filesAt(project.root, ref, paths(id).evidence).sort());
+  // Hold open deliveries with older notes too. Preserve the historical verdicts on the base
+  // so lastVerdictsAt continues to include already merged features in regression testing.
+  if (merged) return records;
+  return records.map((r) => r.kind === 'verdicts' && r.notes?.length
+    ? { ...r, blockers: [...(r.blockers ?? []), ...r.notes] } : r);
 }
 
 /** The features' last verdicts for the lock they have in a commit, as a map from id; one without any is left out. */
@@ -48,6 +53,7 @@ export function failures(record) {
   return [
     ...record.acs.filter((ac) => ac.verdict !== 'pass').map((ac) => `${ac.id}: ${ac.reason}`),
     ...record.faults.map((f) => `${f.what} (rule: ${f.rule})`),
+    ...(record.blockers ?? []).map((issue) => `Needs a decision: ${issue}`),
   ];
 }
 

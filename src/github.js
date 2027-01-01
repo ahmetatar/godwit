@@ -91,11 +91,10 @@ export function requiredChecks(slug, base) {
 }
 
 const FAILED = ['failure', 'timed_out', 'startup_failure', 'error'];
-const PASSED = ['success', 'neutral', 'skipped'];
 
 /**
- * The state of each named check on a commit: { name, state, url, jobs }; jobs: the failed ones, to read the logs of. state: passed, failed or running; one that was
- * cancelled or never started has no result yet, so it is running.
+ * Only success proves a required check ran. Skipped and neutral require attention without a code repair.
+ * Cancelled or absent checks can still be rerun, so wait for a result.
  */
 export function checksOn(slug, sha, names) {
   const runs = api(`repos/${slug}/commits/${sha}/check-runs?per_page=100`).check_runs
@@ -109,7 +108,9 @@ export function checksOn(slug, sha, names) {
       const parts = name === CHECK ? runs.filter((c) => PART.test(c.name) && FAILED.includes(c.result)) : [];
       return { name, state: 'failed', url: failed.url, jobs: parts.length ? parts : [failed] };
     }
-    return { name, state: found.length && found.every((c) => PASSED.includes(c.result)) ? 'passed' : 'running', url: found[0]?.url ?? null, jobs: [] };
+    const incomplete = found.find((c) => ['neutral', 'skipped'].includes(c.result));
+    if (incomplete) return { name, state: 'incomplete', result: incomplete.result, url: incomplete.url, jobs: [] };
+    return { name, state: found.length && found.every((c) => c.result === 'success') ? 'passed' : 'running', url: found[0]?.url ?? null, jobs: [] };
   });
 }
 

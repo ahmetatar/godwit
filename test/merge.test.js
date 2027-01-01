@@ -95,3 +95,18 @@ test('pull requests that are ready are tried together once, and a clash is the h
   const again = p.runs().filter((e) => e.do === 'together'); // the first result was for the older base
   assert.deepEqual([again.length, again.at(-1).base], [2, p.git('rev-parse', 'origin/main')]);
 });
+
+test('a skipped combined check holds the group until it can be run again', () => {
+  p.godwit(['start', 'mvp']);
+  p.drive('mvp');
+  const previous = p.runs().findLast((e) => e.do === 'together');
+  p.log(0, { ...previous, result: 'skipped', problems: [], notes: ['Preparation failed'] });
+  const step = p.godwit(['next', 'mvp']);
+  assert.equal(step.code, 2);
+  assert.match(step.out, /Restore the combined check/);
+  assert.doesNotMatch(step.out, /Read and merge/);
+  assert.equal(p.godwit(['status', 'mvp']).code, 2);
+  assert.match(body(), /the combined check was skipped/);
+  assert.equal(p.godwit(['together', 'mvp']).code, 1);
+  assert.equal(p.runs().at(-1).result, 'failed'); // the retry found the real conflict
+});

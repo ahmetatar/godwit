@@ -40,7 +40,6 @@ function passedBody(project, id, spec, local) {
     ...unitsPart(local),
     `## Acceptance criteria\n\n| AC | Its test | The evaluator |\n|---|---|---|\n${rows.join('\n')}`,
     ...decisions(project, id),
-    ...(verdicts.notes?.length ? [`## The evaluator's notes\n\nThey block nothing.\n\n${bullets(verdicts.notes).join('\n')}`] : []),
     `Spec: \`${paths(id).spec}\`. Failed rounds on the way: ${local.rounds}.`,
   ].join('\n\n');
 }
