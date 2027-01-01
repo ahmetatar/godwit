@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseSpec } from '../src/docs.js';
-import { parseGraph, unitProblems } from '../src/graph.js';
+import { dependenciesOf, parseGraph, unitProblems } from '../src/graph.js';
 import { example } from './graph-project.js';
 import { spec } from './helpers.js';
 
@@ -22,6 +22,16 @@ test('priority decides before the place in the phase, and the place breaks a tie
   graph.phases[0].features = ['contact', 'public-catalog', 'authentication', 'design-system', 'settings'];
   graph.nodes['public-catalog'].priority = 3;
   assert.deepEqual(parseGraph(JSON.stringify(graph)).nodes.map((n) => n.id), ['settings', 'design-system', 'authentication', 'contact', 'public-catalog', 'invoices']);
+});
+
+test('a feature depends on what it names and on what that depends on; two ways to one feature are no circle', () => {
+  const graph = example();
+  graph.nodes.authentication.depends_on = ['public-catalog', 'contact'];
+  graph.nodes['public-catalog'].depends_on = ['contact'];
+  const { errors, nodes } = parseGraph(JSON.stringify(graph));
+  assert.deepEqual(errors, []);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  assert.deepEqual(['authentication', 'public-catalog', 'contact'].map((id) => dependenciesOf(byId, id)), [['contact', 'public-catalog'], ['contact'], []]);
 });
 
 test('a node without a merge policy is manual', () => {
@@ -52,6 +62,24 @@ const refused = [
   ['a node budget above that of its phase', (g) => { g.nodes.invoices.budget_minutes = 91; }, /^node invoices: budget_minutes must not be above the 90 of its phase$/],
   ['the spec of another feature', (g) => { g.nodes.contact.spec = 'docs/features/settings/spec.md'; }, /^node contact: spec must be docs\/features\/contact\/spec.md$/],
   ['a unit twice', (g) => { g.nodes.settings.units = ['language', 'language']; }, /node settings: units must be a list of unit ids, each once/],
+  ['no dependencies as an empty list', (g) => { g.nodes.contact.depends_on = []; }, /^node contact: depends_on must be a list of feature ids, each once/],
+  ['a dependency that is no list', (g) => { g.nodes.contact.depends_on = 'authentication'; }, /^node contact: depends_on must be a list/],
+  ['a dependency that is no id', (g) => { g.nodes.contact.depends_on = ['The login']; }, /^node contact: depends_on must be a list .* each is an id/],
+  ['a dependency twice', (g) => { g.nodes.contact.depends_on = ['authentication', 'authentication']; }, /^node contact: depends_on must be a list of feature ids, each once/],
+  ['a dependency without a node', (g) => { g.nodes.contact.depends_on = ['login']; }, /^node contact: it depends on login, which has no node$/],
+  ['a feature that depends on itself', (g) => { g.nodes.contact.depends_on = ['contact']; }, /^node contact: it depends on itself$/],
+  ['a dependency in an earlier phase', (g) => { g.nodes.invoices.depends_on = ['contact']; }, /^node invoices: it depends on contact of phase mvp, and only/],
+  ['a dependency in a later phase', (g) => { g.nodes.contact.depends_on = ['invoices']; }, /^node contact: it depends on invoices of phase billing, and only/],
+  ['shared work that depends on a feature', (g) => { g.nodes.settings.depends_on = ['contact']; }, /^node settings: it is shared work and depends on contact, which is feature work/],
+  ['a feature that depends on shared work', (g) => { g.nodes.contact.depends_on = ['settings']; }, /^node contact: it is feature work and depends on settings, which is shared work/],
+  ['a circle of two', (g) => { g.nodes.settings.depends_on = ['design-system']; g.nodes['design-system'].depends_on = ['settings']; }, /^these depend on each other in a circle: settings -> design-system -> settings$/],
+  ['a circle that others lead to', (g) => {
+    g.phases[0].features.push('bookings');
+    g.nodes.bookings = { ...g.nodes.contact, spec: 'docs/features/bookings/spec.md', depends_on: ['authentication'] };
+    g.nodes.authentication.depends_on = ['public-catalog'];
+    g.nodes['public-catalog'].depends_on = ['contact'];
+    g.nodes.contact.depends_on = ['public-catalog'];
+  }, /^these depend on each other in a circle: public-catalog -> contact -> public-catalog$/],
 ];
 for (const [what, change, message] of refused) {
   test(`refused: ${what}`, () => {

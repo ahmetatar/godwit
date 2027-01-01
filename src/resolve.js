@@ -107,6 +107,7 @@ function nodeOf({ node, branch, head, pull }, { state, next_action = null, need_
     phase: node.phase,
     kind: node.kind,
     priority: node.priority,
+    depends_on: node.depends_on,
     merge_policy: node.merge_policy,
     state,
     current_unit: unit,

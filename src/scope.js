@@ -1,6 +1,6 @@
 import { EXIT, GodwitError, bullets, short } from './core.js';
 import { commitOf, currentBranch, dirtyPaths, fetchBranches, isAncestor } from './git.js';
-import { loadGraph } from './graph.js';
+import { dependenciesOf, loadGraph } from './graph.js';
 import { lockAt } from './lock.js';
 import { mergeDecision, showDecision } from './merge.js';
 import { nextStep } from './next.js';
@@ -42,9 +42,11 @@ function changesOf(project, run, pinned, live, id) {
   if (!is) return ['it is no longer in the graph'];
   const place = (graph, node) => graph.phases.findIndex((p) => p.id === node.phase);
   const before = (graph, node) => graph.phases.slice(0, place(graph, node)).map((p) => p.id).join();
+  const needed = (graph) => dependenciesOf(new Map(graph.nodes.map((n) => [n.id, n])), id).sort().join(', ');
   return [
     ...(was.phase !== is.phase ? [`it moved from phase ${was.phase} to ${is.phase}`] : before(pinned, was) !== before(live, is) ? ['other phases come before its own'] : []),
     ...(was.kind !== is.kind ? [`it is ${is.kind} work now, and was ${was.kind}`] : []),
+    ...(needed(pinned) !== needed(live) ? [`it depends on ${needed(live) || 'nothing'} now, and on ${needed(pinned) || 'nothing'} when the run was started`] : []),
     ...(was.units.join() !== is.units.join() ? ['its units are others'] : []),
     ...(lockAt(project, run.revision, id)?.hash !== lockAt(project, project.baseRef, id)?.hash ? ['its spec, tests or gates were approved again'] : []),
   ];

@@ -41,6 +41,7 @@ const FIELDS = {
   node: {
     kind: { rule: oneOf(KINDS) },
     priority: { rule: COUNT },
+    depends_on: { rule: listOf(ID, 'feature ids'), optional: true },
     spec: { rule: TEXT },
     merge_policy: { rule: oneOf(POLICIES), optional: true },
     areas: { rule: listOf(TEXT, 'areas') },
@@ -115,12 +116,61 @@ export function parseGraph(source) {
     const node = graph.nodes[id];
     if (node.spec !== paths(id).spec) errors.push(`node ${id}: spec must be ${paths(id).spec}`);
     if (node.budget_minutes > phase.budget_minutes) errors.push(`node ${id}: budget_minutes must not be above the ${phase.budget_minutes} of its phase`);
-    return { id, phase: phase.id, resources: [], ...node, merge_policy: node.merge_policy ?? 'manual' };
+    return { id, phase: phase.id, resources: [], depends_on: [], ...node, merge_policy: node.merge_policy ?? 'manual' };
   }));
+  // a node in no phase or in two has no one place to hold its dependencies against
+  if (!errors.length) errors.push(...dependencyProblems(nodes));
   const rank = (node) => [phaseIds.indexOf(node.phase), KINDS.indexOf(node.kind), node.priority];
   // the sort is stable, so the place in the phase's list breaks a tie
   nodes.sort((a, b) => rank(a).map((r, i) => r - rank(b)[i]).find((d) => d !== 0) ?? 0);
   return { errors, product, phases, nodes };
+}
+
+/** What is wrong with the features the nodes depend on: only others of the same phase and kind, and never in a circle. */
+function dependencyProblems(nodes) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const problemOf = ({ id, phase, kind }, needed) => {
+    const other = byId.get(needed);
+    if (!other) return `it depends on ${needed}, which has no node`;
+    if (needed === id) return 'it depends on itself';
+    if (other.phase !== phase) return `it depends on ${needed} of phase ${other.phase}, and only features of its own phase can be named`;
+    if (other.kind !== kind) return `it is ${kind} work and depends on ${needed}, which is ${other.kind} work: only the same kind can be named`;
+    return null;
+  };
+  const problems = nodes.flatMap((node) => node.depends_on.map((needed) => problemOf(node, needed)).filter(Boolean).map((why) => `node ${node.id}: ${why}`));
+  return problems.length ? problems : circles(byId).map((path) => `these depend on each other in a circle: ${path.join(' -> ')}`);
+}
+
+/** The circles among the dependencies, each as the path from a feature back to itself. */
+function circles(byId) {
+  const found = [];
+  const seen = new Set();
+  const path = [];
+  const visit = (id) => {
+    if (path.includes(id)) found.push([...path.slice(path.indexOf(id)), id]);
+    if (seen.has(id)) return;
+    seen.add(id);
+    path.push(id);
+    byId.get(id).depends_on.forEach(visit);
+    path.pop();
+  };
+  [...byId.keys()].forEach(visit);
+  return found;
+}
+
+/**
+ * Everything a feature depends on, also through others, each before what needs it.
+ * @param {Map<string, object>} byId the graph's nodes by their id
+ */
+export function dependenciesOf(byId, id) {
+  const found = new Set();
+  const add = (needed) => {
+    if (found.has(needed)) return;
+    byId.get(needed).depends_on.forEach(add);
+    found.add(needed);
+  };
+  byId.get(id).depends_on.forEach(add);
+  return [...found];
 }
 
 /** Where a feature's units differ from those its spec lists and those its ACs name. */

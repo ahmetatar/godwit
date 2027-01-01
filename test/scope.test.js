@@ -68,6 +68,48 @@ test('begun work goes before new work, and blocked work holds nothing up', () =>
   assert.equal(p.turn('mvp'), 'public-catalog: unbuilt 1');
 });
 
+test('no run starts or resumes a feature before what it depends on, and a blocked one holds only those after it', () => {
+  p.onMain(() => p.regraph((g) => { g.nodes.contact.depends_on = ['authentication']; g.nodes.contact.priority = 1; g.nodes.authentication.priority = 2; }));
+  p.land('settings', 'design-system');
+  for (const selector of ['contact', 'mvp', '--graph']) started(selector);
+  p.begin('contact'); // work that was begun goes first, but not before its turn
+  assert.equal(p.turn('contact'), 'contact: waiting 2');
+  assert.match(p.godwit(['next', 'contact']).out, /- what it depends on comes first, and these are not merged: authentication\n/);
+  p.git('switch', '-q', 'main');
+  for (const selector of ['mvp', '--graph']) assert.equal(p.turn(selector), 'authentication: elsewhere 1');
+
+  p.begin('authentication');
+  for (let round = 1; round <= 5; round += 1) p.godwit(['verify', 'authentication']);
+  p.godwit(['pr', 'authentication']);
+  p.git('switch', '-q', 'main');
+  for (const selector of ['mvp', '--graph']) assert.equal(p.turn(selector), 'public-catalog: elsewhere 1');
+  p.land('public-catalog');
+  const { code, out } = p.godwit(['next', 'mvp']);
+  assert.equal(code, 2);
+  assert.match(out, /- contact: what it depends on comes first, and these are not merged: authentication\n/);
+
+  p.land('authentication');
+  assert.equal(p.turn('mvp'), 'contact: elsewhere 1');
+});
+
+test('a feature whose dependencies changed during a run is held, with those after it, and the others go on', () => {
+  p.onMain(() => p.regraph((g) => { g.nodes.contact.depends_on = ['authentication']; }));
+  p.land('settings', 'design-system');
+  started('mvp');
+  p.onMain(() => p.regraph((g) => { g.nodes.authentication.depends_on = ['public-catalog']; }));
+  assert.equal(p.turn('mvp'), 'public-catalog: elsewhere 1');
+  p.land('public-catalog');
+  const { code, out } = p.godwit(['next', 'mvp']);
+  assert.equal(code, 2);
+  assert.match(out, /- authentication: it depends on public-catalog now, and on nothing when the run was started\n/);
+  p.land('authentication');
+  assert.match(p.godwit(['next', 'mvp']).out, /- contact: it depends on authentication, public-catalog now, and on authentication when the run was started\n/);
+  p.onMain(() => p.regraph((g) => { delete g.nodes.contact.depends_on; }));
+  assert.match(p.godwit(['next', 'mvp']).out, /- contact: it depends on nothing now, and on authentication when the run was started\n/);
+  started('mvp', '--new');
+  assert.equal(p.turn('mvp'), 'contact: elsewhere 1');
+});
+
 test('a run goes by the approval it was started on until the human starts it anew', () => {
   started('mvp');
   onMain(() => {

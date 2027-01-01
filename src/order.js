@@ -1,11 +1,11 @@
 import { commitOf, forkPoint, unmergedIn } from './git.js';
-import { loadGraph } from './graph.js';
+import { dependenciesOf, loadGraph } from './graph.js';
 import { branchOf } from './project.js';
 import { finishedAt } from './state.js';
 
 /**
  * Which work has to be on the base before other work starts: all of the earlier phases, then the shared features of the
- * same phase. There are no dependencies between single features.
+ * same phase, and what the feature itself depends on, directly or through others.
  */
 
 /** The first `max` of a list, as text. */
@@ -52,9 +52,11 @@ function prerequisites({ phases, nodes }) {
     // the first phase still open is enough to say: the ones after it wait too
     const earlier = phases.slice(0, place).find((p) => openIn(p).length);
     const shared = kind === 'feature' ? openIn(phases[place], (f) => node.get(f).kind === 'shared') : [];
+    const needed = dependenciesOf(node, id).filter((f) => !finished.has(f));
     return [
       ...(earlier ? [{ first: `phase ${earlier.id}`, ids: openIn(earlier) }] : []),
       ...(shared.length ? [{ first: 'shared work', ids: shared }] : []),
+      ...(needed.length ? [{ first: 'what it depends on', ids: needed }] : []),
     ];
   };
 }

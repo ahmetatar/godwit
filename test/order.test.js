@@ -42,6 +42,28 @@ test('work that started before the shared work landed is refused, until its bran
   assert.equal(r.code, 0, r.all);
 });
 
+test('CI refuses work that started before the feature it depends on landed, until its branch has that', () => {
+  p.git('switch', '-q', 'main');
+  const file = 'docs/features/graph.json';
+  const graph = JSON.parse(p.read(file));
+  graph.nodes.orders.kind = 'feature';
+  graph.nodes.refunds.depends_on = ['orders'];
+  p.write(file, JSON.stringify(graph));
+  p.commit('Refunds need orders');
+  p.git('push', '-q', 'origin', 'main');
+  p.start('refunds');
+  p.pass('refunds');
+  assert.equal(p.status('refunds'), 'waiting 2');
+  assert.match(check().err, /- refunds: what it depends on comes first, and these are not merged: orders/);
+
+  p.start('orders');
+  p.pass('orders');
+  p.merge('orders');
+  p.git('switch', '-q', 'feature/refunds');
+  assert.match(check().err, /- refunds: its branch does not have what comes before it: orders\. Merge origin\/main into it/);
+  assert.equal(p.status('refunds'), 'outdated 1');
+});
+
 test('a feature built on another open one is refused, by its branch and by its results', () => {
   p.start('orders');
   p.product('orders-find');

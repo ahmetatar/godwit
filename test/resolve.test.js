@@ -34,6 +34,42 @@ test('each merge opens what waited for it: shared work, then the phase', () => {
   assert.deepEqual(p.graph().phases.map((phase) => [phase.id, phase.merged, phase.accepted]), [['mvp', 5, true], ['billing', 1, true]]);
 });
 
+test('shared work waits for the shared work it depends on, and the features for all of it', () => {
+  p.onMain(() => p.regraph((g) => { g.nodes.settings.depends_on = ['design-system']; })); // settings has the better priority
+  assert.deepEqual(p.eligible(), ['design-system']);
+  assert.deepEqual(node('settings').reasons, ['what it depends on comes first, and these are not merged: design-system']);
+  assert.deepEqual(node('settings').depends_on, ['design-system']);
+  p.land('design-system');
+  assert.deepEqual(p.eligible(), ['settings']);
+  assert.deepEqual(node('contact').reasons, ['shared work comes first, and these are not merged: settings']);
+});
+
+test('a feature waits for each one it depends on, and for no other', () => {
+  p.onMain(() => p.regraph((g) => { g.nodes.authentication.depends_on = ['public-catalog', 'contact']; }));
+  p.land('settings', 'design-system');
+  assert.deepEqual(p.eligible(), ['public-catalog', 'contact']);
+  assert.deepEqual(node('authentication').reasons, ['what it depends on comes first, and these are not merged: public-catalog, contact']);
+  p.land('contact');
+  assert.deepEqual(p.eligible(), ['public-catalog']);
+  assert.deepEqual(node('authentication').reasons, ['what it depends on comes first, and these are not merged: public-catalog']);
+  p.land('public-catalog');
+  assert.deepEqual(p.eligible(), ['authentication']);
+});
+
+test('a feature at the end of a chain waits for the whole chain, also when only its start was approved again', () => {
+  p.onMain(() => p.regraph((g) => {
+    g.nodes['public-catalog'].depends_on = ['authentication'];
+    g.nodes.contact.depends_on = ['public-catalog'];
+  }));
+  p.land('settings', 'design-system');
+  assert.deepEqual(node('contact').reasons, ['what it depends on comes first, and these are not merged: authentication, public-catalog']);
+  p.land('authentication', 'public-catalog');
+  assert.deepEqual(p.eligible(), ['contact']);
+  p.onMain(() => p.godwit(['lock', 'authentication']));
+  assert.deepEqual(p.eligible(), ['authentication']);
+  assert.deepEqual(node('contact').reasons, ['what it depends on comes first, and these are not merged: authentication']);
+});
+
 test('an implementation counts only for the approval it was made for', () => {
   p.land('settings', 'design-system');
   p.git('switch', '-q', 'main');
