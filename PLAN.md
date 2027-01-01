@@ -34,6 +34,7 @@ for the projects that use it.
 | One plugin, `godwit`. Each project states its quality policy, commands and standards in `architecture.md`. | human |
 | A human merge approves the graph and specs. Starting a run is a separate choice. | human |
 | `docs/features/graph.json` is the sole product plan. Specs define behaviour. The CLI computes progress and the next action from git, pull requests and checks. | human |
+| Keep one graph for the life of the product. By default, append a phase for new capabilities and preserve accepted phases. | human |
 | `/godwit:run` takes a feature id, a phase id or `--graph`. Only the last can continue into another phase. | human |
 | Each phase is a directed acyclic graph (DAG). Both kinds of feature can declare prerequisites of their own kind. | human |
 | Regular features also wait for all shared work in their phase. Only implementations merged into the project base satisfy dependencies. | human |
@@ -91,33 +92,76 @@ they are. Only what a decision above rules out changes:
 
 Setup checks which rules the repository can enforce. It warns when a failed `check` cannot prevent a merge.
 Automatic merging stays off wherever the [merge conditions](#merge-policy) cannot be enforced.
+For an existing product without an approved graph, inventory implemented capabilities and available evidence.
+Review the import in a planning pull request. Identify verification gaps before treating any work as accepted.
 
 ## The start
 
 ### Intent and refinement
 
-`/godwit:plan` starts from the human's description of the product. The planning skill reads the existing code and
-architecture, proposes the phases, shared work, features, dependencies and units. It writes the graph and **all**
-the specs, AC tests and stand-ins. The CLI writes the locks. A first planning pull request can contain twenty specs and one
-graph. Its description indexes the specs by phase, calls out common contracts and human checks, and lists every
-request for automatic merge authority.
+`/godwit:plan` starts from the human's description of the product. Inspect the repository, architecture
+and approved graph to decide whether to start a plan or [extend the product](#extending-a-shipped-product).
+The human uses the same command in either case. For existing code without a graph, start with a
+[reviewed import](#setup). For a new product propose phases, shared work, features, dependencies and units.
+Write the graph and all proposed specs, AC tests and stand-ins. The CLI writes the locks.
+A first planning pull request can contain twenty specs and one graph. Its description indexes the specs by
+phase, calls out common contracts and human checks, and lists every request for automatic merge authority.
 
 The planning skill decides each merge policy and writes its reason: `auto`, unless the feature decides who gets in,
 moves money, can lose data for good, acts outside the product, has an AC for a person or holds the product's central
 rule. The pull request shows where an unattended run will stop and what waits there, computed from the graph. The
 human reviews this and asks for changes.
 
-Keep that pull request open through refinement. The reviewer checks the whole product for contradictions. The human
-can answer questions, split a feature or change a contract over several days. Revise the graph and affected specs on
-the same branch, rerun the affected trials and review the result together. The human sees what changed since the
-last review. The planning pull request contains no feature implementation.
-
-When the product grows, run `/godwit:plan` with the new intent. A subscription change might add two nodes and two
-specs. Show the graph diff, affected contracts and any change in authority. Preserve unrelated locks, tests and
-evidence. A human merge approves the revision. [Running work keeps its original scope](#changes-during-a-run).
+Keep that pull request open through refinement. The reviewer checks for contradictions across the product.
+The human can answer questions, split a feature or change a contract over several days. Revise the graph and
+affected specs on the same branch, rerun the affected trials and review the result together.
+The human sees what changed since the last review. The planning pull request contains no feature implementation.
 
 `/godwit:spec <id>` can still refine one feature or phase. It uses the same planning pull request and validation
 rules. The human can approve a small plan without writing a roadmap for the rest of the product.
+
+### Extending a shipped product
+
+Keep the approved graph and stable feature ids through the first release and every later request. For example,
+after 50 features across four accepted phases, a customer asks for three more.
+
+```text
+/godwit:plan Let customers save products as favorites, get price drop alerts for favorites and export orders to Excel.
+```
+
+1. **Find the impact.** Resolve the graph against the project base. Trace each request through existing code,
+   specs, contracts, data and tests. Check callers of affected contracts, including uses outside the build DAG.
+   Give the planner and reviewer the relevant material and expand it as new impacts appear. Validate the full
+   graph in the CLI without sending every spec to an agent.
+2. **Classify each request.** Use the [maintenance rules](#one-identity-across-deliveries). Route a defect to
+   `/godwit:fix` and a behaviour change within an existing unit to `/godwit:change`. Keep new units on their
+   existing feature. Add nodes for independent capabilities. Reuse existing shared services before proposing
+   new shared work.
+3. **Propose the smallest revision.** By default append one phase for the new capabilities. Leave completed
+   phases closed. Include a [follow-up delivery](#a-new-unit-on-an-accepted-feature) when new work needs an
+   extension of an accepted feature. Update only affected specs, ACs, tests and locks. Preserve unrelated
+   approvals and evidence.
+4. **Review the diff.** In one planning pull request, map customer requests to new or changed units and ACs.
+   Show the phase and dependency changes, reused capabilities, affected contracts, regression coverage,
+   manual checks and changes to merge authority. Summarize unchanged work by count. A human merge approves
+   the revision. [An existing run keeps its scope](#changes-during-a-run).
+5. **Start the new work.** Select the new phase or explicitly start a fresh graph run. Skip accepted deliveries.
+   CI still tests finished features, and the full phase regression runs on the merged base.
+
+In this example authentication, the catalogue, notifications and orders already exist. The review shows 50
+unchanged features, one new phase named `enhancements`, three new nodes and their specs, tests and locks.
+
+| New feature | Uses from the accepted product | `depends_on` in this phase |
+|---|---|---|
+| `favorites` | Authentication and catalogue | Omitted |
+| `price-alerts` | Catalogue and notifications | `["favorites"]` |
+| `order-export` | Orders | Omitted |
+
+After approval, run `/godwit:run enhancements`. To include all remaining work at the new graph revision,
+use `/godwit:run --graph --new`. With [parallel execution](#scheduling-ready-work) enabled,
+`/godwit:run enhancements --concurrency 3` can start favorites and export together. Price alerts can
+start as soon as favorites merges, even if export is still under review. Each new feature has its own pull
+request and follows its approved merge policy.
 
 ### Intent verification
 
@@ -221,7 +265,7 @@ green throughout refinement. A human merges the planning pull request when these
 ### The approved graph
 
 `docs/features/graph.json` is versioned with the specs. The node key is a stable feature id. The phase list supplies
-membership and order, and each node lists its units in build order. The spec describes those units, their contracts
+initial membership and order. Each node lists its units in build order. The spec describes those units, their contracts
 and ACs. A unit id is local to its feature.
 
 ```json
@@ -301,6 +345,9 @@ and ACs. A unit id is local to its feature.
   `order` increases from first to last. Each `spec` points to its own `docs/features/<id>/spec.md`.
 - `kind` is `shared` or `feature`. Lower `priority` goes first among eligible nodes, with phase list position as the
   tie-breaker. Priority grants no permission to cross a phase or shared boundary.
+- A phase lists new nodes in `features`. The proposed [`follow_ups`](#a-new-unit-on-an-accepted-feature) list
+  schedules new deliveries of accepted nodes. A phase may contain only follow-ups. Require at least one
+  delivery and order follow-ups after `features` for tie-breaking.
 - Both kinds may set `depends_on`. List direct prerequisites of the same kind in the same phase once each.
   Omit the field when there are none. Earlier phases and the wait for all shared work are implicit. The CLI
   derives transitive dependencies. Keep worker counts, parallel groups and execution levels out of the graph.
@@ -312,10 +359,46 @@ and ACs. A unit id is local to its feature.
 
 Validate before approval and on every run. Reject unsupported versions, unknown fields, duplicate keys, ambiguous
 ids, duplicate phase orders, missing or repeated members, invalid budgets, missing specs or locks, and disagreements
-between unit ids and ACs. Every node belongs to exactly one phase. Reject empty or malformed `depends_on` lists,
+between unit ids and ACs. Each node is introduced in exactly one phase. Validate the DAG over all deliveries
+in each phase, including follow-ups. Reject empty or malformed `depends_on` lists,
 unknown or repeated ids, self-references and edges across phases or kinds. A shared node cannot wait for a
 regular feature. A regular node already waits for every shared node. Reject cycles and show the cycle path.
 An invalid plan cannot authorize any action.
+
+### A new unit on an accepted feature
+
+Suppose the export in the [example](#extending-a-shipped-product) also needs a historical order snapshot
+that the accepted `orders` feature cannot yet supply. Add `snapshot` to its unit list, spec and tests in
+the planning pull request. Keep the original node and its phase. Schedule the extension in the new phase.
+
+```json
+{
+  "id": "enhancements",
+  "title": "Customer enhancements",
+  "order": 5,
+  "features": ["favorites", "price-alerts", "order-export"],
+  "follow_ups": [
+    { "feature": "orders", "units": ["snapshot"] }
+  ]
+}
+```
+
+In this variant give `order-export` the field `"depends_on": ["orders"]`. Both are regular deliveries in
+`enhancements`. The reference resolves to the new delivery of `orders`. Its original merge, the planning
+merge and a green snapshot pull request each leave export waiting. Release export only after the implementation
+with the approved snapshot evidence lands on the remote base. Favorites and alerts keep their own order.
+
+- A follow-up names an accepted feature from an earlier phase and the new units in their approved order.
+  It uses the node's kind and priority. Review the node's merge policy again against the new scope.
+  Its optional `depends_on` applies only in this phase. Leave the initial delivery's dependencies in place.
+  Shared follow-ups obey the shared rule.
+- Resolve ids within the scheduling phase. Reject duplicate deliveries of one feature in a phase, unknown
+  or repeated units, unapproved changes and cycles involving follow-ups. A reference to an earlier feature
+  without a delivery here is invalid. Already delivered capabilities need no explicit edge.
+- Identify the planned delivery by phase, feature and approved lock. Keep the previous acceptance and
+  regression tests tied to the delivered revision. Charge the follow-up to the new phase. Show both
+  revisions in `status`, including the exact missing delivery on waiting nodes. Recheck the same evidence
+  in `next`, CI and the merger. No unit gets a separate branch, run command or pull request.
 
 ### The runtime graph
 
@@ -403,8 +486,8 @@ plan file alone.
 The CLI checks the following rules before creating or resuming a branch. Only implementations merged into the
 project base satisfy prerequisites. A merged spec or a passing pull request leaves the dependent work waiting.
 
-1. **Across phases**, every implementation in earlier phases must land and the full phase regression must pass
-   on the merged base before the next phase opens.
+1. **Across phases**, every delivery scheduled in earlier phases must land and the full phase regression must
+   pass on the merged base before the next phase opens. A later follow-up preserves that earlier acceptance.
 2. **Shared features** wait for their declared prerequisites, including transitive ones. Independent shared
    features can start together.
 3. **Regular features** wait for all shared work in the phase and their own direct and transitive prerequisites.
@@ -495,11 +578,12 @@ A missing resource blocks the affected work.
 The human can run and merge authentication alone, then run contact alone or switch to the rest of the phase or
 graph. Stop the previous driver first. Resume existing branches and pull requests, skip accepted work and never
 run two writers on a feature. Every new `feature/<id>` starts from the latest remote project base.
-An explicit [maintenance request](#maintenance) can work on a feature that has already merged.
+Include scheduled follow-ups in phase and graph runs. A feature selector targets its pending approved
+delivery. An explicit [maintenance request](#maintenance) can also work on a feature that has already merged.
 
 ### Changes during a run
 
-At launch, pin the selected ids, phase boundaries, approved graph revision, spec locks, policies and budget in git.
+At launch, pin the selected deliveries, phase boundaries, graph revision, spec locks, policies and budget in git.
 The project base can advance as features merge. Re-read the live approvals before choosing work and again before
 merging. Compare the relevant approvals, so an ordinary implementation merge does not invalidate the run.
 
@@ -519,7 +603,7 @@ expected result. Remove `decisions.md` before presenting completed work. If a un
 draft with the completed units, the stopped unit and the decision needed.
 
 **Ready for review** means the whole feature passed verification, evaluation and required CI. **Accepted** means
-the implementation was merged into the project base. A phase is accepted only when all its features have merged.
+the implementation was merged into the project base. A phase is accepted when all its scheduled deliveries have merged.
 
 Group the run report by phase. Link the pull requests, distinguish human and automatic merges, and show pending
 reviews, blocked units, untouched features and why they wait. Include the [combined check](#checking-the-phase-together),
@@ -641,7 +725,7 @@ or scope. A bug report never authorizes changing the acceptance criteria.
 | Several features need a new common capability | Plan the smallest shared feature | Add a shared node |
 
 Graph edits, changes to shared contracts and changes in merge authority go through [refinement](#intent-and-refinement).
-Adding a unit to an accepted feature reopens only the new and affected work after plan approval. Count it as
+[Adding a unit](#a-new-unit-on-an-accepted-feature) to an accepted feature reopens only new and affected work. Count it as
 complete only when evidence covers the newly approved version.
 
 **While the pull request is open**, record the report against its current head, suspend automatic merging during
@@ -994,6 +1078,8 @@ On the pull request combined with the latest project base, `check` requires all 
 2. The gates pass, including build, lint, unit tests and the project's regression suite. The new regression in a
    fix must be discovered and run, and it must keep running on later pull requests.
 3. The AC tests of every unit in this feature and of every finished feature pass, including ui-verify measurements.
+   For another feature with a pending follow-up, run the accepted revision's tests until the new delivery lands.
+   The follow-up itself must pass all tests required by the revised spec.
 4. Each expected evaluator AC appears exactly once with a passing verdict for this code, made on it or carried
    over to it. Reject missing, duplicate and unknown ids. Checks for a person are listed. Partial evidence fails.
 5. A fix leaves the approved graph, spec, locks, AC tests and test helpers intact. A new regression cannot replace
@@ -1340,9 +1426,12 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
    Proof: start from intent and revise one planning pull request with twenty specs across phases. Catch an undeclared
    shared dependency, an undeclared regular dependency, a shared feature that needs login, contradictory ACs,
    a wrong stand-in and a missing secret. Reject ambiguous membership, invalid unit references and an unknown
-   merge policy. After approval add two nodes in a small revision without relocking unrelated work. Set up an
-   empty and an existing repository, preserve a standalone feature, and show that a secret removed after approval
-   stops the affected work.
+   merge policy. Set up an empty and an existing repository, preserve a standalone feature, and show that a
+   secret removed after approval stops the affected work.
+   - **After release.** Run the [three-request example](#extending-a-shipped-product) on 50 accepted features.
+     Verify the planning diff adds one phase and three nodes. Keep existing locks, specs, tests and evidence
+     byte-for-byte intact. Inspect planner input for unrelated specs. Verify the existing run excludes all
+     additions and a fresh run builds only the three new features. Break an old behaviour and catch it in CI.
 6. **Hold without a human.** The rule for a failure that comes back, the builder's reason in `decisions.md` when an AC test
    is wrong, the other two hooks, and what the runs so far showed is missing.
    Remove evaluator `notes` and its compatibility path. Prove that `godwit judge` rejects both empty and populated
@@ -1368,6 +1457,9 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
    - Add duplicate email rejection to registration and revise the password rule. Preserve the other AC ids,
      show the changed approvals and require a human merge. Reject a missing, repeated or invented verdict.
      Show that a new login method calls for a unit on the same node, while a separate capability goes to planning.
+   - Try the [snapshot variant](#a-new-unit-on-an-accepted-feature). Keep the original orders phase accepted.
+     Hold export through planning, green CI and a restart. Let favorites proceed. Verify the approved snapshot
+     merge releases export. Reject stale evidence, duplicate deliveries and a cycle through the follow-up.
    - Resume a follow-up from a fresh clone. An earlier passing delivery cannot satisfy the new report. Compare
      files touched, evaluator input and tokens with the initial implementation.
 8. **Preview deployment.** Prove the [preview contract](#previews-a-plugin-of-its-own) on a web project and
