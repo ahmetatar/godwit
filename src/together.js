@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { print, runShell, short, tail } from './core.js';
 import { conflicted, git, tryGit } from './git.js';
-import { specAt } from './project.js';
+import { specsAt } from './project.js';
 import { passTogether, runAcs, runGates, runner } from './run.js';
 
 /**
@@ -86,16 +86,22 @@ function prepare({ prepare: command, root }) {
   return code === 0 ? null : `\`${command}\` fails in a fresh checkout, so nothing was run: ${lastLine(tail(output))}`;
 }
 
+/** What passes is only counted: a large graph has thousands of tests, and the driver reads what is printed. */
+const QUIET = { quiet: true };
+
 /** Every gate and AC test that fails: { owner, what, command, output }; owner: the feature it is of, null for a gate. */
 function failuresOf(at, included, finished) {
-  const run = runner(at);
+  const run = runner(at, QUIET);
   const gates = runGates(at, run).map((g) => ({ ...g, owner: null, what: `gate \`${g.command}\`` }));
-  const specs = new Map([...included, ...finished].map((id) => [id, specAt(at, 'HEAD', id)]));
+  const specs = specsAt(at, 'HEAD', [...new Set([...included, ...finished])]);
   const older = finished.filter((id) => !included.includes(id));
-  const passed = passTogether(at, [...new Set(older.flatMap((id) => specs.get(id).acs.flatMap((ac) => ac.tests)))]);
+  const passed = passTogether(at, [...new Set(older.flatMap((id) => specs.get(id).acs.flatMap((ac) => ac.tests)))], QUIET);
   const tests = [...included, ...(passed ? [] : older)].flatMap((id) => runAcs(at, specs.get(id), run, `${id} `)
     .flatMap((ac) => ac.runs.map((r) => ({ ...r, owner: id, what: `${id} ${ac.id}` }))));
-  return [...gates, ...tests].filter((r) => r.code !== 0);
+  const all = [...gates, ...tests];
+  const failed = all.filter((r) => r.code !== 0);
+  print(`${all.length - failed.length} of ${all.length} gates and AC tests passed${passed ? ', next to those of the finished features' : ''}`);
+  return failed;
 }
 
 /** Which of the commands fail on the base with these commits, from a clean start: the gates run first, as they may build. */
@@ -103,7 +109,7 @@ function failingWith(at, shas, commands) {
   git(at.root, 'checkout', '-q', '--force', '--detach', at.baseRef);
   git(at.root, 'clean', '-fdxq');
   if (!shas.every((sha) => merge(at, sha)) || prepare(at)) return new Set(commands);
-  const run = runner(at);
+  const run = runner(at, QUIET);
   runGates(at, run);
   return new Set(commands.filter((c) => run('again', c).code !== 0));
 }

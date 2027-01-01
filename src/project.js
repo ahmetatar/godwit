@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { EXIT, GodwitError, bullets } from './core.js';
 import { ID_PATTERN, parseArchitecture, parseSpec } from './docs.js';
-import { commitOf, readAt, tryGit } from './git.js';
+import { commitOf, readAllAt, readAt, tryGit } from './git.js';
 
 export const ARCHITECTURE = 'architecture.md';
 export const FEATURES = 'docs/features';
@@ -58,6 +58,15 @@ export function readable(project, ref, path) {
 }
 
 export const specAt = (project, ref, id) => documentAt(project, ref, paths(id).spec, parseSpec);
+
+/** The specs of several features in a commit, read in one call, as a map from id. */
+export function specsAt(project, ref, ids) {
+  const texts = readAllAt(project.root, ref, ids.map((id) => paths(id).spec));
+  return new Map(ids.map((id, i) => {
+    if (texts[i] === null) throw new GodwitError(`${paths(id).spec} is not in ${ref}.`, EXIT.HUMAN);
+    return [id, usable(paths(id).spec, parseSpec(texts[i]))];
+  }));
+}
 
 /** spec.md as the working tree has it. */
 export function draftSpec(project, id) {

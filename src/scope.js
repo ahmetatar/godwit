@@ -4,8 +4,8 @@ import { dependenciesOf, loadGraph } from './graph.js';
 import { lockAt } from './lock.js';
 import { mergeDecision, showDecision } from './merge.js';
 import { nextStep } from './next.js';
-import { orderOf } from './order.js';
-import { branchOf, specAt } from './project.js';
+import { few, orderOf, some } from './order.js';
+import { branchOf, specsAt } from './project.js';
 import { resolve } from './resolve.js';
 import { LONGEST_STEP, addEvent, inPhase, lastRun, minutesOf, newRun, readLog } from './runs.js';
 import { tryTogether } from './together.js';
@@ -95,6 +95,23 @@ function unsaved({ root, baseRef }, id) {
   return { state: 'out-of-time', code: EXIT.AGENT, reasons: ['the time is used up, and work here is not pushed'], steps: [...(isDirty ? [`Commit what is there on ${branch}`] : []), `git push origin HEAD:refs/heads/${branch}`] };
 }
 
+/** How many lines about features that wait, and how many phases, a run prints at most. The driver reads all of it. */
+const MAX_WAITS = 10;
+const MAX_PHASES = 5;
+
+/** Reasons as lines, each once with all the features it holds. */
+function byReason(held) {
+  const ids = new Map();
+  for (const { id, reasons } of held) for (const r of reasons) ids.set(r, [...(ids.get(r) ?? []), id]);
+  return [...ids].map(([reason, of]) => `${few(of)}: ${reason}`);
+}
+
+/** Why features wait for others. In a later phase the earlier one is reason enough. */
+export function waitLines(waiting) {
+  const lines = byReason(waiting.map((n) => ({ id: n.id, reasons: n.phase === waiting[0].phase ? n.reasons : n.reasons.slice(0, 1) })));
+  return lines.length > MAX_WAITS ? [...lines.slice(0, MAX_WAITS), `${lines.length - MAX_WAITS} more reasons to wait: godwit graph shows them`] : lines;
+}
+
 /** The one step a phase or the graph needs now: that of the feature whose turn it is, with its id in `feature`. */
 function stepAmong(project, run, pinned, log) {
   const { shown, order } = resolve(project);
@@ -102,9 +119,11 @@ function stepAmong(project, run, pinned, log) {
   const nodes = [...shown.nodes.filter((n) => ids.includes(n.id)), ...ids.filter((id) => !order.graph.nodes.some((n) => n.id === id)).map((id) => ({ id, state: 'removed' }))];
   const merged = nodes.filter((n) => n.state === 'merged').map((n) => n.id);
   const reviews = nodes.filter((n) => n.state === 'awaiting_review').map((n) => ({ id: n.id, url: n.pr }));
-  const held = nodes.filter((n) => n.state === 'waiting' || n.state === 'removed' || (n.need_human && n.state !== 'awaiting_review'))
+  // one that waits for no other feature waits for the base to be put right, and the human has to read that
+  const waiting = nodes.filter((n) => n.state === 'waiting' && order.unmet(n.id).length);
+  const held = nodes.filter((n) => (n.state === 'waiting' && !waiting.includes(n)) || n.state === 'removed' || (n.need_human && n.state !== 'awaiting_review'))
     .map((n) => (n.state === 'removed' ? { id: n.id, reasons: ['it is no longer in the graph'], steps: [`To go on without it: ${again(run.selector)}`] } : { id: n.id, reasons: n.reasons, steps: n.decision ? [n.decision] : [] }));
-  const known = new Set([...merged, ...reviews.map((r) => r.id), ...held.map((h) => h.id)]);
+  const known = new Set([...merged, ...reviews.map((r) => r.id), ...[...waiting, ...held].map((n) => n.id)]);
 
   // work that was begun goes first, and of that the one on this computer, which may be further than origin knows
   const turn = (n) => (currentBranch(project.root) === branchOf(n.id) ? 0 : n.can_start ? 2 : 1);
@@ -125,15 +144,16 @@ function stepAmong(project, run, pinned, log) {
   const reviewable = reviews.filter((r) => !skipped.some((t) => t.heads[r.id]));
   const steps = [...new Set([...reviewable.map((r) => `Read and merge ${r.url} (${r.id})`), ...held.flatMap((h) => h.steps)])];
   const reasons = [
-    ...(merged.length ? [`merged: ${merged.join(', ')}`] : []),
+    ...(merged.length ? [`merged: ${few(merged)}`] : []),
     ...(reviews.length ? [`ready for review: ${reviews.map((r) => r.id).join(', ')}`] : []),
     ...(reviews.length > 1 ? [`merging one of them leaves the others behind ${project.baseRef}: /godwit:run ${run.selector} brings them up to date`] : []),
     ...tried.flatMap((t) => [`tried together: ${Object.keys(t.heads).join(', ')}: ${t.result}`, ...t.problems, ...t.notes]),
     ...due.map((g) => `not tried together, for want of time: ${Object.keys(g.heads).join(', ')}`),
-    ...held.flatMap((h) => h.reasons.map((r) => `${h.id}: ${r}`)),
+    ...byReason(held),
+    ...waitLines(waiting),
   ];
   const ready = reviews.map((r) => r.id);
-  if (!held.length && !clashes.length && !skipped.length) return { state: 'done', code: EXIT.DONE, reasons, steps, ready };
+  if (!held.length && !waiting.length && !clashes.length && !skipped.length) return { state: 'done', code: EXIT.DONE, reasons, steps, ready };
   return human('needs-you', reasons, [
     ...skipped.map((t) => `Restore the combined check for ${Object.keys(t.heads).join(', ')}, then run godwit together ${run.selector}`),
     ...clashes.map((t) => `${Object.keys(t.heads).join(', ')} do not fit together. Merge those that do; what is left is put right on the new base after that`),
@@ -248,15 +268,20 @@ export function startRun(project, selector, anew) {
   addEvent(project, isResumed ? { run: run.run, do: 'resume' } : run);
 
   const nodes = graph.nodes.filter((n) => ids.includes(n.id));
-  const people = nodes.filter((n) => specAt(project, run.revision, n.id).acs.some((ac) => ac.check === 'person')).map((n) => n.id);
+  const phases = graph.phases.filter((p) => nodes.some((n) => n.phase === p.id));
+  const openPhases = phases.length > MAX_PHASES ? phases.filter((p) => nodes.some((n) => n.phase === p.id && !order.finished.has(n.id))) : phases;
+  const merged = ids.filter((id) => order.finished.has(id)).length;
+  const specs = specsAt(project, run.revision, ids);
+  const people = nodes.filter((n) => specs.get(n.id).acs.some((ac) => ac.check === 'person')).map((n) => n.id);
   const recent = [...log].reverse().find((e) => e.do !== 'start' && e.do !== 'resume' && ids.includes(e.feature));
   const isBusy = recent?.do === 'step' && log.findLast((e) => e.run === recent.run) === recent && Date.now() - Date.parse(recent.at) < LONGEST_STEP;
   return [
     `${isResumed ? 'Goes on with' : 'Started'} run ${run.run} of ${selector}, by what was approved at ${short(run.revision)}.`,
     ...bullets([
-      `features: ${ids.join(', ')}`,
-      ...graph.phases.filter((p) => nodes.some((n) => n.phase === p.id)).map((p) => `time for phase ${p.id}: ${p.budget_minutes ? `${p.budget_minutes} minutes` : 'no limit'}, ${Math.floor(minutesOf(log, inPhase(p.id)))} used`),
-      `each pull request is merged by a human${people.length ? `; these have ACs only a person can check: ${people.join(', ')}` : ''}`,
+      `features: ${few(ids)}${merged ? `, ${merged} merged` : ''}`,
+      ...openPhases.slice(0, MAX_PHASES).map((p) => `time for phase ${p.id}: ${p.budget_minutes ? `${p.budget_minutes} minutes` : 'no limit'}, ${Math.floor(minutesOf(log, inPhase(p.id)))} used`),
+      ...(openPhases.length > MAX_PHASES ? [`${openPhases.length - MAX_PHASES} more phases are open: godwit graph --summary shows their time`] : []),
+      `each pull request is merged by a human${people.length ? `; these have ACs only a person can check: ${some(people)}` : ''}`,
       ...(isBusy ? [`a session took a step of ${recent.feature} at ${recent.at} and has not come back. Two sessions on one feature undo each other's work: make sure that one is over`] : []),
     ]),
   ];

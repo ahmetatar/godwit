@@ -1602,7 +1602,7 @@ All runs on 2026-12-31 (UTC) in cloud sessions, with godwit 0.5. A human merged 
 | One phase | yes: one run prepared `authentication`, `room-search` and `announcements` one after another and left `bookings` alone. With the Mac off is still open |
 | Whole graph | open: `--graph` was not run |
 | Quality | in the automated tests only. The two combined checks of real pull requests passed |
-| Scale | open |
+| Scale | yes, locally with a stand-in for GitHub: with 1,000 features and two open pull requests, 9 GitHub calls and a builder's brief of 6.6 KB, the same as with 24. What a `--graph` run prints grew too long |
 
 Minutes from the record of the runs. The rest of each total is opening the pull request and changing branches.
 

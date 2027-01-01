@@ -78,6 +78,8 @@ test('pull requests that are ready are tried together once, and a clash is the h
   const { code, out, worked } = p.drive('mvp');
   assert.deepEqual(worked, [AUTO, 'contact']);
   assert.equal(p.together.code, 1);
+  // what passes is only counted: the gate, and the ACs of the merged features and of the one that is in
+  assert.match(p.together.out, /^Merging public-catalog at \w+\nMerging contact at \w+\n9 of 9 gates and AC tests passed\n\n/);
   assert.match(p.together.out, /public-catalog, contact: failed\n- contact conflicts with public-catalog: product\.txt\n/);
   assert.equal(code, 2);
   assert.match(out, /^mvp: needs-you\n[\s\S]*- tried together: public-catalog, contact: failed\n- contact conflicts with public-catalog: product\.txt\n[\s\S]*1\. public-catalog, contact do not fit together\. Merge those that do/);

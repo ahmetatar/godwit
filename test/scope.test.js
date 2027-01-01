@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { join } from 'node:path';
+import { waitLines } from '../src/scope.js';
 import { example, makeGraphProject } from './graph-project.js';
 
 let p;
@@ -19,10 +20,10 @@ const regraph = (change) => p.regraph(change);
 test('a phase stops for its shared work, goes on after the merge in the same run, and does not touch the next phase', () => {
   p.land('settings');
   assert.equal(p.turn('mvp'), 'mvp: not-started 2');
-  assert.match(started('mvp'), /^Started run \w+ of mvp[\s\S]*- features: settings, design-system, authentication, public-catalog, contact\n- time for phase mvp: 240 minutes, 0 used\n- each pull request is merged by a human\n$/);
+  assert.match(started('mvp'), /^Started run \w+ of mvp[\s\S]*- features: settings, design-system, authentication, public-catalog, contact, 1 merged\n- time for phase mvp: 240 minutes, 0 used\n- each pull request is merged by a human\n$/);
   const first = drive('mvp');
   assert.deepEqual([first.worked, first.code], [['design-system'], 2]);
-  assert.match(first.out, /^mvp: needs-you\n- merged: settings\n- ready for review: design-system\n- authentication: shared work comes first[\s\S]*1\. Read and merge https:\/\/hub\/pull\/1 \(design-system\)\n2\. Then go on: \/godwit:run mvp\n/);
+  assert.match(first.out, /^mvp: needs-you\n- merged: settings\n- ready for review: design-system\n- authentication, public-catalog, contact: shared work comes first, and these are not merged: design-system\n- design-system would not merge by itself: [^\n]*\n\nFor the human:\n1\. Read and merge https:\/\/hub\/pull\/1 \(design-system\)\n2\. Then go on: \/godwit:run mvp\n/);
   assert.equal(p.godwit(['status', 'mvp']).code, 2);
 
   p.merge('design-system');
@@ -241,4 +242,49 @@ test('another session goes on with the run from a fresh clone, and is told when 
   p.git(...step.out.match(/1\. git (.*)/)[1].split(' '));
   assert.match(p.godwit(['next', 'mvp']).out, /authentication: unbuilt\nunit login, 2 of 3/);
   assert.equal(p.runs().filter((e) => e.do === 'start').length, 1);
+});
+
+test('a run of a large graph counts what is merged and what waits, and still says all that is for the human', () => {
+  const late = ['a', 'b', 'c', 'd', 'e', 'f'].flatMap((phase) => [1, 2].map((n) => ({ phase: `late-${phase}`, id: `${phase}-${n}` })));
+  onMain(() => {
+    regraph((g) => {
+      for (const { phase, id } of late) {
+        if (id.endsWith('1')) g.phases.push({ id: phase, title: phase, order: g.phases.length + 1, features: [] });
+        g.phases.at(-1).features.push(id);
+        g.nodes[id] = { ...example().nodes.contact, kind: id.endsWith('1') ? 'shared' : 'feature', spec: `docs/features/${id}/spec.md` };
+        p.write(`docs/features/${id}/spec.md`, p.read('docs/features/contact/spec.md'));
+      }
+    });
+    p.commit('Later phases');
+    for (const { id } of late) assert.equal(p.godwit(['lock', id]).code, 0);
+  });
+  p.land('settings');
+  const start = started('--graph');
+  assert.match(start, /- features: 18 features, 1 merged\n- time for phase mvp: [^\n]*\n- time for phase billing: /);
+  assert.match(start, /- time for phase late-c: [^\n]*\n- 3 more phases are open: godwit graph --summary shows their time\n/);
+  assert.doesNotMatch(start, /late-d/);
+
+  const { code, out } = drive('--graph');
+  assert.equal(code, 2);
+  // the reason of the nearest phase in full, and one line for everything after it
+  assert.match(out, /- authentication, public-catalog, contact: shared work comes first, and these are not merged: design-system\n- 13 features: phase mvp comes first, and these are not merged: design-system, authentication, public-catalog, contact\n- design-system would not merge by itself: [^\n]*\n\nFor the human:\n1\. Read and merge https:\/\/hub\/pull\/1 \(design-system\)\n/);
+  assert.doesNotMatch(out, /a-2/);
+});
+
+test('when the base fails its own check, a run says so beside what waits for other work', () => {
+  p.land('settings');
+  started('mvp');
+  p.ci('failure');
+  const { code, out } = p.godwit(['next', 'mvp']);
+  assert.equal(code, 2);
+  assert.match(out, /- design-system: godwit check fails on origin\/main itself[^\n]*\n- authentication, public-catalog, contact: shared work comes first/);
+});
+
+test('of many different reasons to wait the nearest are shown and the rest counted', () => {
+  const chain = (length) => Array.from({ length }, (_, i) => ({ id: `f-${i + 2}`, phase: 'mvp', reasons: [`after f-${i + 1}`] }));
+  const later = { id: 'later', phase: 'billing', reasons: ['phase mvp comes first', 'shared work comes first'] };
+  assert.deepEqual(waitLines([...chain(2), later]), ['f-2: after f-1', 'f-3: after f-2', 'later: phase mvp comes first']);
+  assert.equal(waitLines(chain(10)).length, 10);
+  assert.deepEqual(waitLines(chain(12)).slice(9), ['f-11: after f-10', '2 more reasons to wait: godwit graph shows them']);
+  assert.deepEqual(waitLines([]), []);
 });

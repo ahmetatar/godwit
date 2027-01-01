@@ -44,6 +44,19 @@ test('two that merge and break a gate or a merged feature only together fail', (
   assert.deepEqual(tried(), { result: 'failed', problems: ['gate `sh lint.sh` fails: too much', 'settings AC-01 fails: no room'], notes: [] });
 });
 
+test('it names each command that fails, and only counts those that pass', (t) => {
+  p.onMain(() => p.write('test/acceptance/settings/language.sh', 'grep -q contact-contact-form product.txt && grep -q public-catalog-detail product.txt && exit 1; true\n'));
+  const printed = [];
+  const write = t.mock.method(process.stdout, 'write', (text) => printed.push(text));
+  try {
+    tried();
+  } finally {
+    write.mock.restore();
+  }
+  const lines = printed.join('').split('\n').filter((l) => !l.startsWith('Merging'));
+  assert.deepEqual(lines, ['FAIL  settings AC-01  sh test/acceptance/settings/language.sh', '6 of 7 gates and AC tests passed', '']);
+});
+
 test('of three the one that breaks the others is named, and a conflict names the one it is with', () => {
   const units = ['registration', 'login', 'forgot-password'].map((unit) => `authentication-${unit}`);
   const middle = commit('authentication', [...old.slice(0, 2), ...units, ...old.slice(2)]);

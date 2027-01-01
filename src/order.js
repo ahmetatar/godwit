@@ -11,6 +11,9 @@ import { finishedAt } from './state.js';
 /** The first `max` of a list, as text. */
 export const some = (list, max = 5) => list.slice(0, max).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '');
 
+/** The features by name when they are few, else how many they are. */
+export const few = (ids, max = 10) => (ids.length > max ? `${ids.length} features` : ids.join(', '));
+
 /**
  * The approved graph on the base, held against what is merged there.
  * @returns {{ errors: string[], graph: object, finished: Set<string>, unmet: Function, lacking: Function }} with errors, the
