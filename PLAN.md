@@ -1597,7 +1597,7 @@ All runs on 2026-12-31 (UTC) in cloud sessions, with godwit 0.5. A human merged 
 | Proof | Result |
 |---|---|
 | Shared work | yes for the order: both shared pull requests opened, and the run stopped until both were merged. A regular feature with only one of them merged was tried in the automated tests only, and so was CI's refusal |
-| Shared dependencies | open: `depends_on` is not written yet |
+| Shared dependencies | in the automated tests only: `depends_on` is written, and no real run has used it yet |
 | One feature | in part: `bookings` ran by its own id, with three units on one branch and one pull request. A feature run by itself in the middle of a phase was not tried |
 | One phase | yes: one run prepared `authentication`, `room-search` and `announcements` one after another and left `bookings` alone. With the Mac off is still open |
 | Whole graph | open: `--graph` was not run |
