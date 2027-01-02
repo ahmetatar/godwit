@@ -1,6 +1,6 @@
 import { EXIT, GodwitError, short } from './core.js';
 import { parseDecisions } from './docs.js';
-import { commitOf, commitsTouching, conflicted, currentBranch, dirtyPaths, fetchOrigin, forkPoint, git, isAncestor, readAt, tryMerge } from './git.js';
+import { commitOf, commitsTouching, conflicted, currentBranch, dirtyPaths, fetchOrigin, filesAt, forkPoint, git, isAncestor, readAllAt, readAt, tryMerge } from './git.js';
 import { CHECK, checksOn, openPull, requiredChecks, slugOf } from './github.js';
 import { follows, lockAt } from './lock.js';
 import { orderOf, some } from './order.js';
@@ -10,7 +10,7 @@ import { MAX_ROUNDS, stateAt } from './state.js';
 /** How often a pull request whose checks fail is sent back to the builder. */
 export const MAX_CI_FIXES = 3;
 /** How long CI may take before a human looks. */
-export const CI_PATIENCE = 60 * 60_000;
+const CI_PATIENCE = 60 * 60_000;
 /** The longest call Claude Code's shell allows, for the steps that take long. */
 const LONG = 'with a Bash timeout of 600000 ms';
 
@@ -161,11 +161,22 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
   if (failed.length) return agent('ci-failed', reasons, build, { local, pull, failed });
   const running = checks.filter((c) => c.state === 'running').map((c) => c.name);
   if (running.length) {
-    const since = Math.max(Date.parse(git(root, 'show', '-s', '--format=%cI', head)), Date.parse(pull.createdAt));
-    if (Date.now() - since > CI_PATIENCE) return human('ci-silent', [`no result from ${running.join(', ')} for ${short(head)} in an hour`], [`Look at ${pull.url}: is the workflow there, and does it run?`], { local, pull });
+    const silent = whySilent(project, ref, pull, checks);
+    if (silent) return human('ci-silent', [silent], [`Look at ${pull.url}: is the workflow there, and does it run?`], { local, pull });
     return agent('waiting-for-ci', [`running: ${running.join(', ')}`], [`godwit wait ${id}   (${LONG})`], { local, pull });
   }
   return { state: 'done', code: EXIT.DONE, reasons: [], steps: [`The run is over. The human reads and merges ${pull.url}`], local, pull };
+}
+
+/** Why it is of no use to wait on for the checks that have no result, or null. */
+export function whySilent({ root }, ref, pull, checks) {
+  const head = commitOf(root, ref);
+  const own = checks.find((c) => c.name === CHECK);
+  const isThere = own.state !== 'running' || own.url || readAllAt(root, ref, filesAt(root, ref, '.github/workflows')).some((text) => text?.includes(CHECK));
+  if (!isThere) return `no workflow in ${short(head)} runs ${CHECK}`;
+  const since = Math.max(Date.parse(git(root, 'show', '-s', '--format=%cI', head)), Date.parse(pull.createdAt));
+  const running = checks.filter((c) => c.state === 'running').map((c) => c.name);
+  return Date.now() - since > CI_PATIENCE ? `no result from ${running.join(', ')} for ${short(head)} in an hour` : null;
 }
 
 /** Whether two changes only added words of the human in the same place, which needs no builder. */

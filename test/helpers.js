@@ -263,6 +263,7 @@ function project(from) {
   p.write('lint.sh', 'test ! -e lint-fails\n');
   p.write('test/helpers/has.sh', 'has() { grep -qx "$1" product.txt || { echo "no line $1"; exit 1; }; }\n');
   p.write('product.txt', '');
+  p.write('.github/workflows/godwit.yml', 'name: godwit check\n');
   p.git('checkout', '-q', '-B', 'main');
   p.commit('Setup');
   p.git('push', '-q', 'origin', 'main');

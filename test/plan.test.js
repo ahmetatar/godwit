@@ -93,7 +93,8 @@ test('a request on a shipped product goes from the words to a pull request that 
   const [{ title, body, base }] = p.hub().pulls;
   assert.deepEqual([title, base], ['Plan: Customer enhancements', 'main']);
   assert.match(body, /> Let customers save favorites[\s\S]*You were asked: Is a drop of one cent told\?\n\n> Yes, any drop\./);
-  assert.match(body, /\| E-02 Favorites are saved\. one is there \| favorites: AC-01 \|\n\| E-03 Price drops are told\. 10 to 9 \| price-alerts: AC-01 \|/);
+  assert.match(body, /\| E-02 Favorites are saved \| favorites: AC-01 \|\n\| E-03 Price drops are told \| price-alerts: AC-01 \|[\s\S]*<details>[\s\S]*- E-03: 10 to 9\n/);
+  assert.doesNotMatch(body, /Expected at first/);
   assert.match(body, /New phase: Customer enhancements[\s\S]*The favorites feature \| all \| 1 \| authentication \| nothing in its phase \|\n.*The price-alerts feature \| all \| 1 \| favorites \| favorites \|/);
   assert.match(body, /6 approved features, 6 of them merged/);
   const touched = p.git('diff', '--name-only', 'origin/main', 'HEAD').split('\n');

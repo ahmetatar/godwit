@@ -50,4 +50,5 @@ answers during a run.
 - Start the reviewer with the prompt `next` gives and nothing else. Never answer its questions yourself: the human's answer goes in
   `intent.md` as new words that settle the finding.
 - Change no product code, and never merge.
-- When the same step comes back three times and nothing changed in between, stop and tell the human.
+- When the same step comes back three times and nothing changed in between, stop and tell the human. Waiting for CI does not count:
+  `next` says when that is of no use any more.

@@ -32,6 +32,20 @@ test('done waits for every check the base requires, from branch protection and f
   assert.equal(p.status(), 'done 0');
 });
 
+test('without a workflow for it there is no use in waiting for the check', () => {
+  p.git('switch', '-q', 'main');
+  p.git('rm', '-q', '.github/workflows/godwit.yml');
+  p.commit('No workflow');
+  p.git('push', '-q', 'origin', 'main');
+  p.git('branch', '-q', '-D', 'feature/orders');
+  p.start();
+  open();
+  assert.equal(p.status(), 'ci-silent 2');
+  assert.match(p.next('orders').out, /no workflow in \w{12} runs godwit check/);
+  p.ci('success'); // something else ran it
+  assert.equal(p.status(), 'done 0');
+});
+
 test('without rulesets, and with a cancelled run, it still waits for its own check', () => {
   open();
   p.hub((h) => { h.rules = null; });

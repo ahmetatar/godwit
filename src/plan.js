@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { EXIT, GodwitError, bullets, fit, short } from './core.js';
 import { parseSpec } from './docs.js';
-import { branchesOf, changedFiles, commitOf, conflicted, currentBranch, dirtyPaths, fetchBranches, forkPoint, git, isAncestor, push, readAllAt, readAt } from './git.js';
+import { branchesOf, changedFiles, commitOf, conflicted, currentBranch, dirtyPaths, fetchBranches, forkPoint, isAncestor, push, readAllAt, readAt } from './git.js';
 import { checksOn, createPull, failureLog, openPull, requiredChecks, slugOf, updatePull } from './github.js';
 import { parseGraph, placeProblems } from './graph.js';
 import { coverageOf, draftFiles, faultsIn, nextSource, sourcesOf, standing, stepFor, uncovered, unsettled, wordsAt } from './intent.js';
 import { inside, isLocked, lockProblemsOf } from './lock.js';
-import { CI_PATIENCE, brokenBase } from './next.js';
+import { brokenBase, whySilent } from './next.js';
 import { some } from './order.js';
 import { FEATURES, GRAPH, INTENT, REVIEW, draftSpec, paths, testCommand } from './project.js';
 import { finishedAt } from './state.js';
@@ -240,8 +240,8 @@ function pullStep(project) {
   if (incomplete.length) return human('ci-incomplete', incomplete.map(at), [`Make the required checks run on ${pull.url}.`]);
   const running = checks.filter((c) => c.state === 'running').map((c) => c.name);
   if (running.length) {
-    const since = Math.max(Date.parse(git(root, 'show', '-s', '--format=%cI', head)), Date.parse(pull.createdAt));
-    if (Date.now() - since > CI_PATIENCE) return human('ci-silent', [`no result from ${running.join(', ')} for ${short(head)} in an hour`], [`Look at ${pull.url}: is the workflow there, and does it run?`]);
+    const silent = whySilent(project, 'HEAD', pull, checks);
+    if (silent) return human('ci-silent', [silent], [`Look at ${pull.url}: is the workflow there, and does it run?`]);
     return agent('waiting-for-ci', [`running: ${running.join(', ')}`], ['godwit wait --plan   (with a Bash timeout of 600000 ms)']);
   }
   const { added, graph } = draftOf(project);
@@ -315,6 +315,7 @@ function bodyOf(project, { approved, graph, added, revised, removed, changed }, 
   });
   const table = (nodes) => `| Feature | Units | ACs | Uses | Waits for |\n|---|---|---|---|---|\n${rows(nodes).join('\n')}`;
   const people = [...specs].flatMap(([id, { acs }]) => acs.filter((ac) => ac.check === 'person').map((ac) => `${id} ${ac.id} ${ac.title}: ${ac.why}`));
+  const untested = [...specs].flatMap(([id, { acs }]) => acs.filter((ac) => ac.check === 'evaluator').map((ac) => `${id} ${ac.id} ${ac.title}: ${ac.example}`));
   const policy = [...added, ...revised].filter((n) => n.merge_policy !== (old.get(n.id)?.merge_policy ?? 'manual')).map((n) => `${n.id}: ${n.merge_policy === 'auto' ? 'asks to be merged without you, once godwit may do that' : 'needs your merge again'}`);
   const kept = approved.nodes.filter((n) => ![...revised, ...removed].some((x) => x.id === n.id));
   const helpers = changed.filter((p) => inside(project.testRoots)(p) && readAt(root, baseRef, p) !== null && !revised.some(({ id }) => specs.get(id).acs.some((ac) => ac.tests.includes(p))));
@@ -327,6 +328,7 @@ function bodyOf(project, { approved, graph, added, revised, removed, changed }, 
     ...(removed.length ? [`## Taken out of the plan\n\n${bullets(removed.map((n) => n.id)).join('\n')}`] : []),
     ...(policy.length ? [`## Who merges\n\n${bullets(policy).join('\n')}`] : []),
     ...(people.length ? [`## Only a person can check these\n\n${bullets(people).join('\n')}`] : []),
+    ...(untested.length ? [`## No test checks these, only the evaluator does\n\n${bullets(untested).join('\n')}`] : []),
     ...(helpers.length ? [`## Test files that other features may use too\n\n${bullets(helpers).join('\n')}`] : []),
     `## Stays as it is\n\n${kept.length} approved features, ${kept.filter((n) => approved.finished.has(n.id)).length} of them merged. CI runs the AC tests of the merged ones on every pull request.`,
   ].join('\n\n');
@@ -344,7 +346,13 @@ function askedPart(project) {
   if (!fresh.length) return [];
   const questions = new Map([...words.reviews.values()].flatMap((r) => r.findings.map((f) => [f.id, f.question])));
   const quote = (s) => [`### ${s.id} ${s.title}`, ...s.settles.map((f) => `You were asked: ${questions.get(f)}`), ...(s.asked ? [`You were asked:\n\n${s.asked}`] : []), s.words.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')].join('\n\n');
-  const done = coverageOf(words).filter((e) => e.from.some(isNew))
-    .map((e) => `| ${e.id} ${cell(e.title)}. ${cell(e.examples)} | ${e.leftOut ? `left out by ${e.leftOut.by}: ${cell(e.leftOut.why)}` : cell(e.by.map(({ id, acs }) => `${id}: ${acs.join(', ')}`).join('; '))} |`);
-  return [`## What you asked for\n\n${fresh.map(quote).join('\n\n')}`, ...(done.length ? [`| What is expected from that | Done by |\n|---|---|\n${done.join('\n')}`] : [])];
+  const expected = coverageOf(words).filter((e) => e.from.some(isNew) || isNew(e.leftOut?.by));
+  const [gone, asked] = [expected.filter((e) => e.leftOut), expected.filter((e) => !e.leftOut)];
+  const folded = (title, lines) => (lines.length ? [`<details><summary>${title}</summary>\n\n${bullets(lines).join('\n')}\n\n</details>`] : []);
+  return [
+    `## What you asked for\n\n${fresh.map(quote).join('\n\n')}`,
+    ...(asked.length ? [`| What is expected from that | Done by |\n|---|---|\n${asked.map((e) => `| ${e.id} ${cell(e.title)} | ${cell(e.by.map(({ id, acs }) => `${id}: ${acs.join(', ')}`).join('; '))} |`).join('\n')}`] : []),
+    ...folded('The examples of each', asked.map((e) => `${e.id}: ${e.examples}`)),
+    ...folded('Expected at first, and replaced or left out by what you said later', gone.map((e) => `${e.id} ${e.title}. By ${e.leftOut.by}: ${e.leftOut.why}`)),
+  ];
 }

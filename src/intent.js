@@ -71,8 +71,15 @@ export function wordsAt(project, ref) {
   if (!wrong.length && approved !== null) {
     errors.push(...lostFrom(sourcesOf(approved), sources).map((id) => `${INTENT}: ${id} is approved and was changed or removed. Put it back, and add a source for what the human says now`));
   }
-  const findings = [...reviews.values()].flatMap((r) => r.findings.map((f) => f.id));
-  if (!errors.length) errors.push(...sources.flatMap((s) => s.settles.filter((f) => !findings.includes(f)).map((f) => `${INTENT}: ${s.id} settles ${f}, and there is no such finding`)));
+  const findings = new Map([...reviews.values()].flatMap((r) => r.findings.map((f) => [f.id, plain(f.question)])));
+  if (!errors.length) {
+    const isRead = (s) => reviews.get(scopeOf(s.id))?.read.includes(s.id);
+    errors.push(...sources.flatMap((s) => s.settles.flatMap((f) => {
+      if (!findings.has(f)) return [`${INTENT}: ${s.id} settles ${f}, and there is no such finding`];
+      // what was read before this rule stays as it is
+      return !isRead(s) && plain(s.words).includes(findings.get(f)) ? [`${INTENT}: ${s.id} quotes the question of ${f}. Keep only the human's words in the quote; **Settles:** shows the question`] : [];
+    })));
+  }
   return { missing: false, errors, sources, reviews };
 }
 
@@ -165,7 +172,7 @@ export function stepFor(id, state) {
   const review = `Start the godwit:reviewer agent with this prompt and nothing else: ${id ?? '--intent'}`;
   return {
     missing: [`Write down in ${INTENT} what the human said, word for word.`],
-    open: [`Ask the human. Add the answer to ${INTENT}, word for word, with **Settles:** and the finding's id. Change the draft to match, then start the reviewer again.`],
+    open: [`Ask the human. Add the answer to ${INTENT}, word for word, with **Settles:** and the finding's id; nothing but their words goes in the quote. Change the draft to match, then start the reviewer again.`],
     unread: [review],
     uncompared: [review],
     faulty: [`Correct the draft, without changing what the human asked for. ${review}`],

@@ -158,6 +158,10 @@ test('a limit the draft has wrong blocks the lock until the human settled it and
   assert.equal(review({ criteria }).code, 2);
   refusesLock(/F-shipping-1 \(contradiction\)/);
 
+  const asked = p.read(INTENT);
+  say('S-02', 'Does an order of exactly 500\n> ship free? Yes, 500 is free.', 'F-shipping-1');
+  refusesLock(/S-02 quotes the question of F-shipping-1\. Keep only the human's words/);
+  p.write(INTENT, asked);
   say('S-02', 'Yes, 500 is free.', 'F-shipping-1');
   refusesLock(/has not read S-02/);
   assert.match(brief().out, /## New words\n\n### S-02[\s\S]*It answers: Does an order of exactly 500 ship free\?\n\n> Yes, 500 is free\.[\s\S]*## Said before\n\n### S-01/);
