@@ -122,7 +122,6 @@ test('a run goes by the approval it was started on until the human starts it ane
     });
     p.write('docs/features/search/spec.md', p.read('docs/features/contact/spec.md'));
     p.commit('Search');
-    p.tried('search');
     p.review('search');
     const r = p.godwit(['lock', 'search']);
     assert.equal(r.code, 0, r.err);
@@ -261,7 +260,6 @@ test('a run of a large graph counts what is merged and what waits, and still say
     });
     p.commit('Later phases');
     for (const { id } of late) {
-      p.tried(id);
       p.review(id);
       assert.equal(p.godwit(['lock', id]).code, 0);
     }

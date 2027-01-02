@@ -41,10 +41,8 @@ answers during a run.
   with a worked example, and limits have one on both sides. Never invent a business rule: ask. What the human left to you goes under
   Assumptions with the id of the words that did.
 - **The AC tests** use only what Contracts names, and sit in the test roots. Leave existing test files as they are.
-- **Try the tests** with `godwit trial <id> <folder>`; `godwit trial --help` shows what goes in the folder. Write a small right
-  stand-in, and for each AC a wrong one that breaks what the AC is about, such as a limit off by one on each side. Each test has to
-  fail on an assertion, not on a missing file. Keep the folder outside the repository until the plan's pull request is open, then
-  delete it.
+- **Try the tests once** before the reviewer sees them, in a folder outside the repository that you delete afterwards: they fail on an
+  assertion against the product as it is, and pass on a small right version. Tell the human of any test you could not try.
 
 ## Rules
 

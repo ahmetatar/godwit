@@ -1,4 +1,3 @@
-import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { opening, stylesFor } from './banner.js';
 import { builderBrief, evaluatorBrief } from './brief.js';
@@ -11,18 +10,16 @@ import { currentBranch, git } from './git.js';
 import { VIEWS, line, printGraph, viewOf } from './graph-view.js';
 import { preTool, sessionStart } from './hook.js';
 import { draftStanding, recordReview, reviewerBrief, stepFor, uncovered, wordsAt } from './intent.js';
-import { jointBrief, jointStanding, jointStep, recordJoint } from './joint.js';
 import { verdictsFrom } from './judge.js';
 import { writeLock } from './lock.js';
 import { nextStep, requireBranch } from './next.js';
-import { draftedTogether, planBrief, planStep, showPlan, tryDraft } from './plan.js';
+import { planBrief, planStep, showPlan } from './plan.js';
 import { openProject, paths, requireBase, requireId } from './project.js';
 import { showPull } from './pull.js';
 import { resolveGraph } from './resolve.js';
 import { runAcs, runGates, runner } from './run.js';
 import { GRAPH_SCOPE, isScope, runStep, runTogether, scopeStatus, startRun } from './scope.js';
 import { stateAt } from './state.js';
-import { TRIAL_FORM } from './trial.js';
 
 /** How long one `godwit wait` call lasts: less than the longest Bash call, 10 minutes. */
 const WAIT = 9 * 60_000;
@@ -90,25 +87,17 @@ const COMMANDS = {
     run: ({ project, id }) => verify(project, id),
   },
   brief: {
-    usage: 'godwit brief <builder|evaluator|change|reviewer> <id> | plan   (reviewer also: --intent, --plan)',
+    usage: 'godwit brief <builder|evaluator|change|reviewer> <id> | plan   (reviewer also: --intent)',
     summary: 'What the builder, the evaluator, a plan, a change of the spec or its reviewer starts from',
-    options: { intent: { type: 'boolean' }, ...OF_PLAN },
+    options: { intent: { type: 'boolean' } },
     run({ cwd, positionals: [role, ...rest], values }) {
-      if (role === 'plan' && !rest.length && !values.intent && !values.plan) {
+      if (role === 'plan' && !rest.length && !values.intent) {
         const { step, text } = planBrief(openProject(cwd));
         if (step) return showPlanStep(step, 'godwit brief plan');
         print(text);
         return EXIT.DONE;
       }
-      if (!['builder', 'evaluator', 'change', 'reviewer'].includes(role) || ((values.intent || values.plan) && role !== 'reviewer')) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
-      if (ofPlan(rest, values, this.usage)) {
-        const project = openProject(cwd);
-        const { approved, nodes } = draftedTogether(project);
-        const found = jointStanding(project, wordsAt(project), approved, nodes);
-        if (found.state !== 'unjoined') return showJoint(project, found);
-        print(jointBrief(project, approved, nodes));
-        return EXIT.DONE;
-      }
+      if (!['builder', 'evaluator', 'change', 'reviewer'].includes(role) || (values.intent && role !== 'reviewer')) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
       const id = role === 'reviewer' ? reviewedOf(rest, values, this.usage) : requireId(rest, this.usage);
       const project = openProject(cwd);
       if (role === 'reviewer') {
@@ -144,16 +133,10 @@ const COMMANDS = {
     },
   },
   review: {
-    usage: 'godwit review <id> | --intent | --plan   (one pass of the review as JSON on stdin)',
+    usage: 'godwit review <id> | --intent   (one pass of the review as JSON on stdin)',
     summary: 'The reviewer only: record what it expects from the human\'s words, then how a draft compares with that',
-    options: { intent: { type: 'boolean' }, ...OF_PLAN },
+    options: { intent: { type: 'boolean' } },
     run({ cwd, positionals, values }) {
-      if (ofPlan(positionals, values, this.usage)) {
-        const project = openProject(cwd);
-        const { approved, nodes } = draftedTogether(project);
-        recordJoint(project, approved, nodes, readInput('the review as JSON'));
-        return showJoint(project, jointStanding(project, wordsAt(project), approved, nodes));
-      }
       const id = reviewedOf(positionals, values, this.usage);
       const project = openProject(cwd);
       const found = recordReview(project, id, readInput('the review as JSON'));
@@ -236,23 +219,6 @@ const COMMANDS = {
       return check(project, { head: values.head ?? 'HEAD', branch: values.branch ?? currentBranch(project.root), part, wait });
     },
   },
-  trial: {
-    usage: 'godwit trial <id> <folder>',
-    summary: 'Try the AC tests of a draft: they pass on a right stand-in for the product and fail on wrong ones',
-    details: TRIAL_FORM,
-    run({ cwd, positionals: [id, folder, ...more] }) {
-      if (!folder || more.length) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
-      const project = openProject(cwd);
-      requireBase(project);
-      const { problems, acs, wrong } = tryDraft(project, requireId([id], this.usage), resolve(cwd, folder));
-      if (problems.length) {
-        warn('', `${id}: nothing recorded:`, ...bullets(problems));
-        return EXIT.AGENT;
-      }
-      print('', `${id}: ${acs.length} ACs tried, with ${wrong.length} wrong stand-ins. Recorded in ${paths(id).trial}.`);
-      return EXIT.DONE;
-    },
-  },
   lock: {
     usage: 'godwit lock <id>',
     summary: 'Write lock.json for a finished spec and its AC tests; merging it approves them',
@@ -313,8 +279,8 @@ function selectorOf(positionals, { graph }, usage) {
 }
 
 /** Whether a command is called for the plan that is being drafted. */
-function ofPlan(positionals, { plan, graph, intent }, usage) {
-  if (plan && (positionals.length || graph || intent)) throw new GodwitError(`Usage: ${usage}`, EXIT.USAGE);
+function ofPlan(positionals, { plan, graph }, usage) {
+  if (plan && (positionals.length || graph)) throw new GodwitError(`Usage: ${usage}`, EXIT.USAGE);
   return Boolean(plan);
 }
 
@@ -342,14 +308,6 @@ function showStanding(project, id, { state, reasons }) {
   const left = state === 'reviewed' ? uncovered(words, [...words.reviews.keys()]) : [];
   print(`${id ?? 'the intent'}: ${state}`, ...bullets([...reasons, ...stepFor(id, state), ...left]));
   return state === 'reviewed' ? EXIT.DONE : state === 'open' ? EXIT.HUMAN : EXIT.AGENT;
-}
-
-/** Where the specs stand together: faults for whoever drafts, then the questions for the human. */
-function showJoint(project, { state, reasons }) {
-  const whole = state === 'reviewed' ? draftStanding(project, null) : null;
-  if (whole && whole.state !== 'reviewed') return showStanding(project, null, whole);
-  print(`the specs together: ${state}`, ...bullets(state === 'reviewed' ? [] : [...reasons, jointStep(state)]));
-  return state === 'reviewed' ? EXIT.DONE : EXIT.AGENT;
 }
 
 /** The feature's state on its own branch, with its spec the approved one. */
@@ -416,7 +374,7 @@ export async function main([name, ...args], cwd = process.cwd()) {
     }
     const { positionals, values } = parsed;
     if (values.help) {
-      print(`Usage: ${command.usage}`, '', command.summary, ...(command.details ? ['', command.details] : []));
+      print(`Usage: ${command.usage}`, '', command.summary);
       return EXIT.DONE;
     }
     if (!WITH_ID.includes(name)) return command.run({ cwd, positionals, values });

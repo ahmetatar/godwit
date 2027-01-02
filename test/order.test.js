@@ -153,7 +153,6 @@ test('a new spec has to list its units; one approved without them can be locked 
   p.write('docs/features/stock/spec.md', without('stock'));
   assert.match(p.godwit(['lock', 'stock']).err, /docs\/features\/stock\/spec\.md has no Units section; godwit card spec shows its form/);
   p.write('docs/features/stock/spec.md', spec('stock'));
-  p.tried('stock');
   p.review('stock');
   assert.equal(p.godwit(['lock', 'stock']).code, 0);
 });

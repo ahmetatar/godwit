@@ -15,7 +15,7 @@ export const WORKFLOW = '.github/workflows/godwit.yml';
 /** Where a feature's files are. */
 export function paths(id) {
   const dir = `${FEATURES}/${id}`;
-  return { dir, spec: `${dir}/spec.md`, review: `${dir}/review.md`, trial: `${dir}/trial.json`, lock: `${dir}/lock.json`, decisions: `${dir}/decisions.md`, evidence: `${dir}/evidence` };
+  return { dir, spec: `${dir}/spec.md`, review: `${dir}/review.md`, lock: `${dir}/lock.json`, decisions: `${dir}/decisions.md`, evidence: `${dir}/evidence` };
 }
 
 export const branchOf = (id) => `feature/${id}`;
@@ -37,7 +37,7 @@ export function findRoot(cwd) {
   return below.length === 1 ? below[0] : null;
 }
 
-/** The project around `cwd`: { root, base, baseRef, prepare, build, gates, testRoots, oneFile, manyFiles, stack, product, policy }. */
+/** The project around `cwd`: { root, base, baseRef, prepare, gates, testRoots, oneFile, manyFiles, stack, product, policy }. */
 export function openProject(cwd) {
   const root = findRoot(cwd);
   if (!root) throw new GodwitError(`No ${ARCHITECTURE} here: this is not a repository set up for godwit.`, EXIT.HUMAN);

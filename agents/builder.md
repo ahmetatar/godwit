@@ -12,7 +12,7 @@ far and why you were started. Nobody answers questions.
 
 ## Work
 
-1. Build one small slice of behaviour at a time, with unit tests of your own where they help.
+1. Build one small slice of behaviour at a time, with unit tests of your own. Every limit in an example gets one on both sides.
 2. Start each commit's subject with the unit's id, as in `login: refuse a wrong password`. Commit and push every slice: `git push origin HEAD:refs/heads/feature/<id>`. What is not pushed can be lost.
 3. Run the AC tests and the gates with the commands from the brief as you go.
 4. End when every gate and AC test passes and everything is committed and pushed. The driver then runs `godwit verify`; do not

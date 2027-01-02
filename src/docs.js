@@ -110,7 +110,7 @@ const REVIEW = doc({
   sections: sections({
     Findings: repeat(section({
       heading: heading(3, { id: token(FINDING_ID) }),
-      fields: fields({ Kind: oneOf(FINDINGS), About: tokens({ pattern: /^((AC|S|E)-)?[a-z0-9-]+$/ }).optional(), Question: text() }),
+      fields: fields({ Kind: oneOf(FINDINGS), About: tokens({ pattern: /^(AC|S|E)-[a-z0-9-]+$/ }).optional(), Question: text() }),
     })).optional(),
     'Expected behaviour': repeat(section({
       heading: heading(3, { id: token(EXPECTED_ID), title: text() }),
@@ -128,11 +128,7 @@ const REVIEW = doc({
       heading: heading(3, { id: token(AC_ID) }),
       fields: fields({ What: text() }),
     })).optional(),
-    'To correct between specs': repeat(section({
-      heading: heading(3, { id: token({ pattern: /^T-\d+$/ }) }),
-      fields: fields({ Features: ids(FEATURE_ID), What: text() }),
-    })).optional(),
-    Record: fields({ Read: ids(SOURCE_ID).optional(), Together: tokens({ pattern: /^[a-z0-9-]+:[0-9a-f]+$/ }).optional(), Sources: token().optional(), Draft: token().optional(), Basis: token().optional(), Seal: token() }),
+    Record: fields({ Read: ids(SOURCE_ID).optional(), Sources: token().optional(), Draft: token().optional(), Basis: token().optional(), Seal: token() }),
   }),
 });
 
@@ -199,7 +195,7 @@ export function parseArchitecture(source) {
   if (!/\{(path|name|stem)\}/.test(oneFile)) errors.push('Checks: One test file must hold {path}, {name} or {stem}, where the test file goes');
   const manyFiles = c['Many test files'] ?? null;
   if (manyFiles && !manyFiles.includes('{paths}')) errors.push('Checks: Many test files must hold {paths}, where the test files go');
-  return { errors, base: c.Base, prepare: c.Prepare ?? null, build: c.Build ?? null, gates, testRoots, oneFile, manyFiles, stack: value.Stack.md, product: value.Product.md, policy: value['Quality policy'].md };
+  return { errors, base: c.Base, prepare: c.Prepare ?? null, gates, testRoots, oneFile, manyFiles, stack: value.Stack.md, product: value.Product.md, policy: value['Quality policy'].md };
 }
 
 export const parseDecisions = (source) => ({ errors: read('decisions', source).errors });
@@ -221,11 +217,11 @@ export function parseIntent(source) {
   return { errors, sources };
 }
 
-/** review.md: { errors, findings, expected, leftOut, criteria, faults, conflicts, together, read, sources, draft, basis, seal }. */
+/** review.md: { errors, findings, expected, leftOut, criteria, faults, read, sources, draft, basis, seal }. */
 export function parseReview(source) {
   const { value, errors } = read('review', source);
   if (errors.length) return { errors };
-  const { Read = [], Together = [], Sources = null, Draft = null, Basis = null, Seal } = value.Record;
+  const { Read = [], Sources = null, Draft = null, Basis = null, Seal } = value.Record;
   return {
     errors,
     findings: (value.Findings ?? []).map((f) => ({ id: f.id, kind: f.Kind, about: f.About ?? [], question: f.Question.md })),
@@ -233,8 +229,7 @@ export function parseReview(source) {
     leftOut: (value['Left out'] ?? []).map((l) => ({ expected: l.id, by: l.By, why: l.Why.md })),
     criteria: (value['Where the criteria come from'] ?? []).map((c) => ({ ac: c.id, from: c.From, covers: c.Covers ?? [], result: c.Result.md })),
     faults: (value['To correct'] ?? []).map((f) => ({ ac: f.id, what: f.What.md })),
-    conflicts: (value['To correct between specs'] ?? []).map((c) => ({ id: c.id, features: c.Features, what: c.What.md })),
-    together: Together, read: Read, sources: Sources, draft: Draft, basis: Basis, seal: Seal,
+    read: Read, sources: Sources, draft: Draft, basis: Basis, seal: Seal,
   };
 }
 

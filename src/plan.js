@@ -7,13 +7,11 @@ import { branchesOf, changedFiles, commitOf, conflicted, currentBranch, dirtyPat
 import { checksOn, createPull, failureLog, openPull, requiredChecks, slugOf, updatePull } from './github.js';
 import { parseGraph, placeProblems } from './graph.js';
 import { coverageOf, draftFiles, faultsIn, nextSource, sourcesOf, standing, stepFor, uncovered, unsettled, wordsAt } from './intent.js';
-import { jointStanding, jointStep } from './joint.js';
-import { inside, isLocked, lockAt, lockProblemsOf, needsTrial } from './lock.js';
+import { inside, isLocked, lockProblemsOf } from './lock.js';
 import { brokenBase, whySilent } from './next.js';
 import { some } from './order.js';
 import { FEATURES, GRAPH, INTENT, REVIEW, draftSpec, paths, testCommand } from './project.js';
 import { finishedAt } from './state.js';
-import { trialLines, trialOf, trialStep, tryTests, untried } from './trial.js';
 
 /**
  * A plan is drafted on a branch plan/<name> and approved by merging its one pull request: graph.json, and the specs,
@@ -74,10 +72,7 @@ export function planProblems(project, head) {
   const text = readAt(project.root, 'HEAD', GRAPH);
   const { errors, ...graph } = text === null ? { errors: [`${GRAPH} is not there`] } : parseGraph(text);
   if (errors.length) return errors;
-  const approved = approvedPlan(project);
-  const words = wordsAt(project, 'HEAD');
-  const joint = words.missing || words.errors.length ? [] : jointStanding(project, words, approved, graph.nodes, 'HEAD').reasons;
-  return [...trespasses(project, approved, graph, changedFiles(project.root, point, head)), ...joint];
+  return trespasses(project, approvedPlan(project), graph, changedFiles(project.root, point, head));
 }
 
 /** What the draft in the working tree does to the approved plan. */
@@ -149,8 +144,7 @@ export function planStep(project) {
   // the words come before the plan, and are read before anybody sees one
   const words = wordsAt(project);
   const whole = standing(words, null);
-  // a question between the specs waits for those on each of them
-  if (!['reviewed', 'open'].includes(whole.state)) return agent(whole.state, whole.reasons, stepFor(null, whole.state));
+  if (whole.state !== 'reviewed') return agent(whole.state, whole.reasons, stepFor(null, whole.state));
   const draft = draftOf(project);
   const { approved, graph, added, revised, removed, changed } = draft;
   const touched = changedByWords(project, words, approved);
@@ -178,19 +172,13 @@ export function planStep(project) {
   const isStale = ({ id }) => words.reviews.has(id) && standing(words, id, draftFiles(project, id)).state !== 'reviewed';
   const due = [...added, ...draft.open.filter((n) => draft.hasNewFiles(n) || isStale(n))];
 
-  const blind = due.filter(({ id }) => needsTrial(lockAt(project, baseRef, id), draftFiles(project, id), id))
-    .map(({ id }) => ({ id, why: untried(project, id, draftSpec(project, id)) })).filter((f) => f.why);
-  if (blind.length) return agent('untried', blind.map((f) => f.why), blind.map((f) => trialStep(f.id)));
-
   // all that the reviewer can do comes before the questions, so that the human gets them at once
   const found = due.map(({ id }) => ({ id, ...standing(words, id, draftFiles(project, id)) }));
   const unread = found.filter((f) => ['unread', 'uncompared'].includes(f.state));
   if (unread.length) return agent('uncompared', unread.flatMap((f) => f.reasons), unread.flatMap((f) => stepFor(f.id, f.state)));
   const faulty = due.map(({ id }) => ({ id, reasons: faultsIn(words, id, draftFiles(project, id)) })).filter((f) => f.reasons.length);
   if (faulty.length) return agent('faulty', faulty.flatMap((f) => f.reasons), faulty.flatMap((f) => stepFor(f.id, 'faulty')));
-  const joint = jointStanding(project, words, approved, graph.nodes);
-  if (joint.state !== 'reviewed') return agent(joint.state, joint.reasons, [jointStep(joint.state)]);
-  const open = [...found, whole].filter((f) => f.state === 'open');
+  const open = found.filter((f) => f.state === 'open');
   if (open.length) return human('open', open.flatMap((f) => f.reasons), stepFor(null, 'open'));
   const unclear = [
     ...due.flatMap(({ id }) => unsettled(words, id, draftFiles(project, id), draftSpec(project, id))),
@@ -205,24 +193,6 @@ export function planStep(project) {
   if (unlocked.length) return agent('unlocked', [], [...(dirty.includes(GRAPH) ? [commit] : []), ...unlocked, commit]);
   if (dirty.length) return agent('uncommitted', [`uncommitted: ${some(dirty)}`], [commit]);
   return pullStep(project);
-}
-
-/** The approved plan and the nodes of the draft, for the reviewer's look at all specs together; throws while the draft is not ready for it. */
-export function draftedTogether(project) {
-  const { graph, approved, errors } = draftOf(project);
-  const open = graph.nodes.filter((n) => !approved.finished.has(n.id));
-  const problems = errors.length ? errors : open.flatMap((n) => specProblems(project, graph, n, false));
-  if (problems.length) throw new GodwitError(`The draft cannot be read together yet:\n${bullets(problems).join('\n')}`);
-  return { approved, nodes: graph.nodes };
-}
-
-/** Runs the AC tests of a drafted feature against its stand-ins. Returns what is wrong with them, and what was seen. */
-export function tryDraft(project, id, folder) {
-  const { graph, approved, errors } = draftOf(project);
-  const node = graph.nodes.find((n) => n.id === id);
-  const problems = errors.length ? errors : node ? specProblems(project, graph, node, !approved.nodes.some((n) => n.id === id)) : [`${id} is not in ${GRAPH}`];
-  if (problems.length) throw new GodwitError(`Nothing was tried:\n${bullets(problems).join('\n')}`);
-  return tryTests(project, { nodes: graph.nodes, finished: approved.finished }, id, folder);
 }
 
 /** The human's words that are not approved yet. */
@@ -346,7 +316,6 @@ function bodyOf(project, { approved, graph, added, revised, removed, changed }, 
   const table = (nodes) => `| Feature | Units | ACs | Uses | Waits for |\n|---|---|---|---|---|\n${rows(nodes).join('\n')}`;
   const people = [...specs].flatMap(([id, { acs }]) => acs.filter((ac) => ac.check === 'person').map((ac) => `${id} ${ac.id} ${ac.title}: ${ac.why}`));
   const untested = [...specs].flatMap(([id, { acs }]) => acs.filter((ac) => ac.check === 'evaluator').map((ac) => `${id} ${ac.id} ${ac.title}: ${ac.example}`));
-  const tried = [...specs.keys()].flatMap((id) => trialLines(trialOf(project, id) ?? { acs: [], wrong: [] }).map((l) => `${id} ${l}`));
   const policy = [...added, ...revised].filter((n) => n.merge_policy !== (old.get(n.id)?.merge_policy ?? 'manual')).map((n) => `${n.id}: ${n.merge_policy === 'auto' ? 'asks to be merged without you, once godwit may do that' : 'needs your merge again'}`);
   const kept = approved.nodes.filter((n) => ![...revised, ...removed].some((x) => x.id === n.id));
   const helpers = changed.filter((p) => inside(project.testRoots)(p) && readAt(root, baseRef, p) !== null && !revised.some(({ id }) => specs.get(id).acs.some((ac) => ac.tests.includes(p))));
@@ -360,7 +329,6 @@ function bodyOf(project, { approved, graph, added, revised, removed, changed }, 
     ...(policy.length ? [`## Who merges\n\n${bullets(policy).join('\n')}`] : []),
     ...(people.length ? [`## Only a person can check these\n\n${bullets(people).join('\n')}`] : []),
     ...(untested.length ? [`## No test checks these, only the evaluator does\n\n${bullets(untested).join('\n')}`] : []),
-    ...(tried.length ? [`<details><summary>How each test failed when it was tried without the feature and on a wrong version of it</summary>\n\n${bullets(tried).join('\n')}\n\n</details>`] : []),
     ...(helpers.length ? [`## Test files that other features may use too\n\n${bullets(helpers).join('\n')}`] : []),
     `## Stays as it is\n\n${kept.length} approved features, ${kept.filter((n) => approved.finished.has(n.id)).length} of them merged. CI runs the AC tests of the merged ones on every pull request.`,
   ].join('\n\n');

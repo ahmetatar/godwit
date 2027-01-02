@@ -9,7 +9,6 @@ const INTENT = 'docs/features/intent.md';
 const WHOLE = 'docs/features/review.md';
 const REVIEW = `${DIR}/review.md`;
 const LOCK = `${DIR}/lock.json`;
-const TRIAL = `${DIR}/trial.json`;
 const TEST = 'test/acceptance/shipping/free.sh';
 
 const ac = (n, title, example) => `### \`AC-0${n}\` ${title}
@@ -77,7 +76,6 @@ beforeEach(() => {
   p.commit('Graph');
   p.write(TEST, 'true\n');
   p.write(SPEC, spec([FREE, PAID]));
-  p.tried('shipping');
   p.write(INTENT, intent(source('S-01', REQUEST)));
 });
 afterEach(() => p.cleanup());
@@ -179,7 +177,6 @@ test('what the human asked for and no feature does blocks every lock, until an A
   assert.match(r.err, /nothing is expected from S-01/);
   ok(review({ expected }));
   p.write(SPEC, spec([FREE]));
-  p.tried('shipping');
   assert.match(review({ criteria: criteria.slice(0, 1) }).out, /shipping: reviewed\n- no feature covers E-02/);
   refusesLock(/no feature covers E-02 \(Smaller orders pay 40\): give it an AC/);
 
@@ -187,7 +184,6 @@ test('what the human asked for and no feature does blocks every lock, until an A
   p.write('docs/features/graph.json', graph('shipping', 'rates'));
   p.commit('Two');
   p.write('docs/features/rates/spec.md', spec([PAID]));
-  p.tried('rates');
   ok(review({ criteria: criteria.slice(1) }, 'rates'));
   assert.match(brief().out, /shipping: reviewed/);
   ok(lock());
@@ -209,7 +205,6 @@ test('what the human asked for and no feature does blocks every lock, until an A
 
 test('an AC without words of the human behind it is not waved through', () => {
   p.write(SPEC, spec([FREE, PAID, ac(3, 'Members ship free', 'a member pays nothing')]));
-  p.tried('shipping');
   ok(review({ expected }));
   assert.match(review({ criteria }).err, /AC-03 has no source/);
   assert.equal(review({ criteria, findings: [{ kind: 'assumption', about: ['AC-03'], question: 'Do members ship free?' }] }).code, 2);
@@ -252,10 +247,7 @@ test('an example or a test that changes after the review makes it stale, for the
   p.write(SPEC, spec([FREE, PAID]));
   p.write(LOCK, locked);
   p.write(TEST, 'true # at 501\n');
-  const trial = p.read(TRIAL);
-  p.tried('shipping');
   assert.match(lock().err, /changed since they were compared/);
-  p.write(TRIAL, trial);
   p.write(TEST, 'true\n');
   const bare = JSON.parse(locked);
   delete bare.files[REVIEW];
@@ -384,7 +376,6 @@ test('a test that does not check what its AC says goes back to the draft, not to
   assert.match(r.out, /shipping: faulty\n- shipping: AC-02: The test never looks at 499\.99\.\n- Correct the draft/);
   refusesLock(/AC-02: The test never looks/);
   p.write(TEST, 'true # 499.99\n');
-  p.tried('shipping');
   refusesLock(/changed since they were compared/);
   ok(review({ criteria }));
   ok(lock());

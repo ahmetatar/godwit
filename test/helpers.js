@@ -3,7 +3,6 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { recordTrial } from '../src/trial.js';
 
 const CLI = fileURLToPath(new URL('../cli/godwit.js', import.meta.url));
 const FAKE_GH = fileURLToPath(new URL('./fake-gh.mjs', import.meta.url));
@@ -207,7 +206,6 @@ function project(from) {
       if (p.git('status', '--porcelain')) p.commit('Graph');
       p.write(`docs/features/${id}/spec.md`, spec(id));
       for (const t of ['find', 'list']) p.write(`test/acceptance/${id}/${t}.sh`, `. ./test/helpers/has.sh\nhas ${id}-${t}\n`);
-      p.tried(id);
       p.review(id);
       const r = p.godwit(['lock', id]);
       if (r.code !== 0) throw new Error(r.err);
@@ -215,8 +213,6 @@ function project(from) {
       p.git('push', '-q', 'origin', 'main');
       p.git('switch', '-q', back);
     },
-    /** Records that the AC tests can tell right from wrong, without a trial. */
-    tried: (id = 'orders') => recordTrial({ root: p.dir }, id, { acs: [], wrong: [] }),
     /** The reviewer's passes on the draft, without a finding. words: what the human says now, in a change of the feature. */
     review(id = 'orders', words) {
       if (!existsSync(join(p.dir, INTENT))) p.write(INTENT, intent(source('S-01', 'The product has lines.')));

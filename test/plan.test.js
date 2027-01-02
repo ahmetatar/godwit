@@ -37,7 +37,6 @@ function draft(id, { uses, ...node } = {}) {
   });
   p.write(specOf(id), specFor(id, uses));
   p.write(`test/acceptance/${id}/all.sh`, `. ./test/helpers/has.sh\nhas ${id}-all\n`);
-  if (id !== 'export') p.tried(id); // that one gets an error before anybody tries its tests
 }
 const compare = (id, from, covers, more) => read({ criteria: [{ ac: 'AC-01', from: [from], covers: [covers], result: 'its line' }], ...more }, id);
 
@@ -67,10 +66,6 @@ test('a request on a shipped product goes from the words to a pull request that 
   assert.equal(compare('price-alerts', 'S-02', 'E-03', { findings: [{ kind: 'gap', about: ['AC-01'], question: 'Is a drop of one cent told?' }], faults: [{ ac: 'AC-01', what: 'The test knows no price.' }] }).code, 2);
   assert.equal(turn(), 'faulty 1'); // what the planner can do by itself comes before the human
   p.write('test/acceptance/price-alerts/all.sh', `${p.read('test/acceptance/price-alerts/all.sh')}# 10 to 9\n`);
-  assert.equal(turn(), 'untried 1');
-  p.tried('price-alerts');
-  assert.equal(turn(), 'unjoined 1');
-  ok(read({ findings: [], faults: [] }, '--plan'));
   assert.equal(turn(), 'open 2');
   p.write(INTENT, `${p.read(INTENT)}\n${source('S-03', 'Yes, any drop.', 'F-price-alerts-1')}\n`);
   assert.equal(turn(), 'unread 1');
@@ -111,50 +106,6 @@ test('a request on a shipped product goes from the words to a pull request that 
   assert.equal(turn(), 'unshown 1');
   ok(p.godwit(['pr', '--plan']));
   assert.match(p.hub().pulls[0].body, /## Who merges\n\n- favorites: asks to be merged without you/);
-});
-
-test('the specs of a plan are read together, and what does not fit between them is settled before the lock', () => {
-  say('Save favorites and export them.');
-  ok(read({ expected: [{ title: 'Saved', from: ['S-02'], examples: 'one is there' }, { title: 'Exported', from: ['S-02'], examples: 'one row' }] }));
-  assert.equal(p.godwit(['brief', 'reviewer', '--plan', 'contact']).code, 64);
-  draft('favorites', { uses: '- `authentication` the signed-in customer' });
-  draft('report', { depends_on: ['favorites'], uses: '- `favorites` the list' });
-  ok(compare('favorites', 'S-02', 'E-02'));
-  ok(compare('report', 'S-02', 'E-03'));
-  assert.match(next(), /unjoined[\s\S]*godwit:reviewer agent with this prompt and nothing else: --plan/);
-  const brief = p.godwit(['brief', 'reviewer', '--plan']);
-  ok(brief);
-  assert.match(brief.out, /favorites\/spec\.md: feature work of phase enhancements[\s\S]*report\/spec\.md: .*after favorites[\s\S]*merged and settled:\n\n- docs\/features\/authentication\/spec\.md\n/);
-
-  const fault = { features: ['favorites', 'report'], what: 'One lists by name, the other expects ids.' };
-  const question = { kind: 'gap', about: ['report'], question: 'Does the report have a favorite that is sold out?' };
-  assert.match(read({ findings: [], faults: [{ ...fault, features: ['basket'] }] }, '--plan').err, /faults: there is no basket/);
-  assert.match(read({ findings: [] }, '--plan').err, /with empty lists when there is nothing/);
-  assert.equal(read({ findings: [question], faults: [fault] }, '--plan').code, 1);
-  assert.match(next(), /faulty\n- favorites, report: One lists by name/);
-  assert.match(read({ findings: [], faults: [] }, '--plan').err, /there is nothing to review now/);
-
-  // a change of either spec is read again, and the question is still there
-  p.write(specOf('report'), p.read(specOf('report')).replace('One line for each unit.', 'One line for each name.'));
-  assert.equal(turn(), 'uncompared 1');
-  ok(compare('report', 'S-02', 'E-03'));
-  assert.equal(turn(), 'unjoined 1');
-  const r = read({ findings: [], faults: [] }, '--plan');
-  assert.equal(r.code, 2);
-  assert.match(r.out, /open\n- F-01 \(gap\): Does the report have a favorite that is sold out\?/);
-  assert.equal(turn(), 'open 2');
-  p.write(INTENT, `${p.read(INTENT)}\n${source('S-03', 'Yes.', 'F-01')}\n`);
-  assert.equal(turn(), 'unread 1');
-  ok(read({ expected: [] }));
-  assert.equal(turn(), 'unlocked 1');
-
-  p.commit('Draft');
-  for (const id of ['favorites', 'report']) ok(p.godwit(['lock', id]));
-  p.commit('Lock');
-  ok(check());
-  p.regraph((g) => { delete g.nodes.report.depends_on; g.nodes.favorites.kind = 'shared'; });
-  p.commit('Another order');
-  assert.match(check().err, /the plan: the specs that are not built yet were not read together as they are now/);
 });
 
 test('a plan that touches what is accepted, or the product, is refused here and by CI', () => {
@@ -211,8 +162,7 @@ test('what a spec uses has to be merged before it', () => {
     p.write(GRAPH, before);
   }
   draft('export', { uses: '- `favorites` the list', depends_on: ['favorites'] });
-  assert.equal(turn(), 'untried 1');
-  assert.match(next(), /export: nobody tried whether[\s\S]*godwit trial export <folder>/);
+  assert.equal(turn(), 'uncompared 1');
 });
 
 test('an approved feature that is not merged can be revised or taken out, and is locked again', () => {
