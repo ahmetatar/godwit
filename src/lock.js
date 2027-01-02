@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { GodwitError, bullets, sha256 } from './core.js';
 import { parseSpec } from './docs.js';
 import { changedFiles, commitsTouching, filesAt, forkPoint, readAllAt, readAt } from './git.js';
-import { draftGraph, unitProblems } from './graph.js';
+import { draftGraph, placeProblems, unitProblems } from './graph.js';
 import { draftFiles, onlyAdds, standing, stepFor, uncovered, unsettled, wordsAt } from './intent.js';
 import { ARCHITECTURE, FEATURES, GRAPH, INTENT, REVIEW, WORKFLOW, draftSpec, isNote, paths } from './project.js';
 
@@ -33,15 +34,8 @@ export function writeLock(project, id, change) {
   const node = graph.nodes.find((n) => n.id === id);
   if (!node) throw new GodwitError(`${id} is not in ${GRAPH} at HEAD: add it and commit first.`);
   const spec = draftSpec(project, id);
-  const tests = [...new Set(spec.acs.flatMap((ac) => ac.tests))];
   const approved = lockAt(project, project.baseRef, id);
-  const isNew = !change && !approved;
-  const problems = [
-    ...(isNew && !spec.units ? [`${paths(id).spec} has no Units section; godwit card spec shows its form`] : []),
-    ...unitProblems(node, spec),
-    ...tests.filter((t) => !existsSync(join(project.root, t))).map((t) => `${t} does not exist`),
-    ...tests.filter((t) => !inside(project.testRoots)(t)).map((t) => `${t} is outside the test roots (${project.testRoots.join(', ')})`),
-  ];
+  const problems = [...lockProblemsOf(project, node, spec, !change && !approved), ...placeProblems(graph, node, spec)];
   if (problems.length) throw new GodwitError(`${id} cannot be locked:\n${bullets(problems).join('\n')}`);
   const files = draftFiles(project, id, spec);
   const { review } = paths(id);
@@ -60,6 +54,26 @@ export function writeLock(project, id, change) {
   }
   writeFileSync(join(project.root, paths(id).lock), `${JSON.stringify(lock, null, 2)}\n`);
   return lock;
+}
+
+/** Why a spec in the working tree cannot be locked, whatever its review says. isNew: it was never approved. */
+export function lockProblemsOf(project, node, spec, isNew) {
+  const tests = [...new Set(spec.acs.flatMap((ac) => ac.tests))];
+  return [
+    ...(isNew && !spec.units ? [`${paths(node.id).spec} has no Units section; godwit card spec shows its form`] : []),
+    ...unitProblems(node, spec),
+    ...tests.filter((t) => !existsSync(join(project.root, t))).map((t) => `${t} does not exist`),
+    ...tests.filter((t) => !inside(project.testRoots)(t)).map((t) => `${t} is outside the test roots (${project.testRoots.join(', ')})`),
+  ];
+}
+
+/** Whether the lock in the working tree is for the spec, the tests and the review that are there. */
+export function isLocked(project, id) {
+  const { lock, review } = paths(id);
+  if (!existsSync(join(project.root, lock))) return false;
+  const { files, gates } = JSON.parse(readFileSync(join(project.root, lock), 'utf8'));
+  const reviewed = hashOf(project, review);
+  return gates === gatesHash(project) && isDeepStrictEqual(files, { ...draftFiles(project, id), ...(reviewed && { [review]: reviewed }) });
 }
 
 /** Whether a spec has to be held against the human's words: all but those approved before godwit did that. */

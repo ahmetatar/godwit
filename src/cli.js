@@ -13,6 +13,7 @@ import { draftStanding, recordReview, reviewerBrief, stepFor, uncovered, wordsAt
 import { verdictsFrom } from './judge.js';
 import { writeLock } from './lock.js';
 import { nextStep, requireBranch } from './next.js';
+import { planBrief, planStep, showPlan } from './plan.js';
 import { openProject, paths, requireBase, requireId } from './project.js';
 import { showPull } from './pull.js';
 import { resolveGraph } from './resolve.js';
@@ -23,6 +24,9 @@ import { stateAt } from './state.js';
 /** How long one `godwit wait` call lasts: less than the longest Bash call, 10 minutes. */
 const WAIT = 9 * 60_000;
 const POLL = 20_000;
+
+/** The option of the commands that serve a feature's work and a plan alike. */
+const OF_PLAN = { plan: { type: 'boolean' } };
 
 const COMMANDS = {
   start: {
@@ -35,10 +39,11 @@ const COMMANDS = {
     },
   },
   next: {
-    usage: 'godwit next <feature or phase> | --graph',
-    summary: 'The one step the run needs now, and who can take it',
-    options: { graph: { type: 'boolean' } },
+    usage: 'godwit next <feature or phase> | --graph | --plan',
+    summary: 'The one step the run needs now, and who can take it; --plan: the plan being drafted',
+    options: { graph: { type: 'boolean' }, ...OF_PLAN },
     run({ cwd, positionals, values }) {
+      if (ofPlan(positionals, values, this.usage)) return showPlanStep(planStep(openProject(cwd)));
       const selector = selectorOf(positionals, values, this.usage);
       const step = runStep(openProject(cwd), selector);
       if (step.feature && step.feature !== selector) print(`Run of ${selector}`);
@@ -82,10 +87,16 @@ const COMMANDS = {
     run: ({ project, id }) => verify(project, id),
   },
   brief: {
-    usage: 'godwit brief <builder|evaluator|change|reviewer> <id>   (reviewer also: --intent)',
-    summary: 'What the builder, the evaluator, a change of the spec or its reviewer starts from',
+    usage: 'godwit brief <builder|evaluator|change|reviewer> <id> | plan   (reviewer also: --intent)',
+    summary: 'What the builder, the evaluator, a plan, a change of the spec or its reviewer starts from',
     options: { intent: { type: 'boolean' } },
     run({ cwd, positionals: [role, ...rest], values }) {
+      if (role === 'plan' && !rest.length && !values.intent) {
+        const { step, text } = planBrief(openProject(cwd));
+        if (step) return showPlanStep(step, 'godwit brief plan');
+        print(text);
+        return EXIT.DONE;
+      }
       if (!['builder', 'evaluator', 'change', 'reviewer'].includes(role) || (values.intent && role !== 'reviewer')) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
       const id = role === 'reviewer' ? reviewedOf(rest, values, this.usage) : requireId(rest, this.usage);
       const project = openProject(cwd);
@@ -149,9 +160,16 @@ const COMMANDS = {
     run: ({ project, id }) => judge(project, id),
   },
   pr: {
-    usage: 'godwit pr <id>',
+    usage: 'godwit pr <id> | --plan',
     summary: 'Open the pull request, or bring it up to date',
-    run({ project, id }) {
+    options: OF_PLAN,
+    run({ cwd, positionals, values }) {
+      if (ofPlan(positionals, values, this.usage)) {
+        print(showPlan(openProject(cwd)).url);
+        return EXIT.DONE;
+      }
+      const id = requireId(positionals, this.usage);
+      const project = openProject(cwd);
       const step = nextStep(project, id);
       if (!['passed', 'blocked'].includes(step.state)) {
         warn(`${id} is ${step.state}: there is nothing to show in a pull request yet.`, ...bullets(step.reasons));
@@ -162,16 +180,20 @@ const COMMANDS = {
     },
   },
   wait: {
-    usage: 'godwit wait <id>',
+    usage: 'godwit wait <id> | --plan',
     summary: 'Wait for the pull request\'s checks, for up to 9 minutes',
-    run({ project, id }) {
+    options: OF_PLAN,
+    run({ cwd, positionals, values }) {
+      const id = ofPlan(positionals, values, this.usage) ? null : requireId(positionals, this.usage);
+      const project = openProject(cwd);
+      const ask = () => (id ? nextStep(project, id) : planStep(project));
       const end = Date.now() + WAIT;
-      let step = nextStep(project, id);
+      let step = ask();
       while (step.state === 'waiting-for-ci' && Date.now() + POLL < end) {
         sleep(POLL);
-        step = nextStep(project, id);
+        step = ask();
       }
-      return show(id, step);
+      return id ? show(id, step) : showPlanStep(step);
     },
   },
   together: {
@@ -247,7 +269,7 @@ function hookCall(text) {
 }
 
 /** The commands whose only argument is a feature's id. */
-const WITH_ID = ['verify', 'change', 'sync', 'judge', 'pr', 'wait', 'lock'];
+const WITH_ID = ['verify', 'change', 'sync', 'judge', 'lock'];
 
 /** What a run is started with: a feature's or a phase's id, or --graph. */
 function selectorOf(positionals, { graph }, usage) {
@@ -255,6 +277,14 @@ function selectorOf(positionals, { graph }, usage) {
   if (positionals.length) throw new GodwitError(`Usage: ${usage}`, EXIT.USAGE);
   return GRAPH_SCOPE;
 }
+
+/** Whether a command is called for the plan that is being drafted. */
+function ofPlan(positionals, { plan, graph }, usage) {
+  if (plan && (positionals.length || graph)) throw new GodwitError(`Usage: ${usage}`, EXIT.USAGE);
+  return Boolean(plan);
+}
+
+const showPlanStep = (step, again = 'godwit next --plan') => show('the plan', step, again);
 
 /** Which unit is built now, when the feature has more than one. */
 const unitLine = (local) => (local?.unit && local.units.length > 1 ? [`unit ${local.unit}, ${local.units.indexOf(local.unit) + 1} of ${local.units.length}`] : []);

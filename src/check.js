@@ -4,6 +4,7 @@ import { loadGraph } from './graph.js';
 import { openPull, slugOf } from './github.js';
 import { changeAt, follows, lockAt, lockProblems, lockedIds, wordProblems } from './lock.js';
 import { builtOn, orderOf, some } from './order.js';
+import { isPlan, planProblems } from './plan.js';
 import { FEATURES, GRAPH, branchOf, paths, requireBase, specAt } from './project.js';
 import { changeMarker } from './pull.js';
 import { passTogether, runAcs, runGates, runner } from './run.js';
@@ -35,6 +36,7 @@ export function check(project, { head, branch, part = { number: 1, of: 1 }, wait
   const planned = locked.length || filesAt(root, 'HEAD', FEATURES).includes(GRAPH);
   if (planned) problems.push(...loadGraph(project, 'HEAD').errors.map((e) => `the plan cannot be used: ${e}`));
   if (built.length > 1) problems.push(`one pull request builds one feature, and this one holds work of ${built.join(', ')}`);
+  if (isPlan(branch)) fail('the plan', planProblems(project, head));
   const order = built.length ? orderOf(project) : null;
   for (const id of built) fail(id, [...orderProblems(project, head, id, order), ...buildProblems(project, head, id)]);
   if (branch?.startsWith('feature/') && !built.includes(branch.slice(8))) fail(branch.slice(8), ['this is its branch, and it has no approved spec']);

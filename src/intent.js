@@ -127,6 +127,16 @@ export function uncovered(words, ids) {
     .map((e) => `no feature covers ${e.id} (${e.title}): give it an AC and start the reviewer for that feature, or ask the human whether to leave it out`);
 }
 
+/** Everything that is expected, each with the ACs that do it, { id, acs } by feature, or the words that leave it out. */
+export function coverageOf(words) {
+  const gone = leftOutIn(words);
+  return expectedIn(words).map((e) => ({
+    ...e,
+    leftOut: gone.get(e.id) ?? null,
+    by: [...words.reviews].map(([id, r]) => ({ id, acs: r.criteria.filter((c) => c.covers.includes(e.id)).map((c) => c.ac) })).filter(({ acs }) => acs.length),
+  }));
+}
+
 /** Why a spec may not be approved by what is known of the words it follows from; empty when it may. */
 export function unsettled(words, id, files, spec) {
   const { state, reasons } = standing(words, id, files);

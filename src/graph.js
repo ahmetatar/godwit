@@ -183,6 +183,22 @@ export function unitProblems({ id, units }, spec) {
   ];
 }
 
+/** Where a spec uses another feature that need not be merged before its own work starts. */
+export function placeProblems({ phases, nodes }, { id, phase, kind }, { uses }) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const place = (p) => phases.findIndex((x) => x.id === p);
+  const before = new Set(dependenciesOf(byId, id));
+  return uses.flatMap(({ feature }) => {
+    const other = byId.get(feature);
+    if (!other) return [`${id}: its spec uses ${feature}, which has no node`];
+    if (feature === id) return [`${id}: its spec uses itself`];
+    const isShared = other.phase === phase && other.kind === 'shared' && kind === 'feature';
+    if (place(other.phase) < place(phase) || isShared || before.has(feature)) return [];
+    const can = other.phase === phase && other.kind === kind;
+    return [`${id}: its spec uses ${feature}, which need not be merged before it: ${can ? 'name it in depends_on' : `it is ${other.kind} work of phase ${other.phase}, so one of the two has to move`}`];
+  });
+}
+
 /** A feature's units in build order, as a commit has them; without a graph to ask, in the order the spec names them. */
 export function unitsAt(project, ref, id, spec) {
   const node = draftGraph(project, ref).graph?.nodes?.find((n) => n.id === id);
@@ -207,7 +223,7 @@ export function loadGraph(project, ref) {
     const missing = [[specs[i], spec], [locks[i], lock]].filter(([text]) => text === null).map(([, path]) => `${path} is not in ${ref}`);
     if (specs[i] === null) return missing;
     const parsed = parseSpec(specs[i]);
-    return [...missing, ...(parsed.errors.length ? parsed.errors.map((e) => `${spec}:${e}`) : unitProblems(node, parsed))];
+    return [...missing, ...(parsed.errors.length ? parsed.errors.map((e) => `${spec}:${e}`) : [...unitProblems(node, parsed), ...placeProblems(graph, node, parsed)])];
   });
   return { errors: wrong, graph };
 }

@@ -37,6 +37,9 @@ function acProblems(ac) {
   return problems;
 }
 
+/** The other features whose work this one builds on. */
+const USES = list(inline({ feature: token(FEATURE_ID), what: text({ example: 'the signed-in customer' }) }), { min: 1 });
+
 /** Every unit in build order, with what it adds. */
 const UNITS = list(inline({ unit: token({ pattern: ID_PATTERN, example: 'lookup' }), what: text({ example: 'a client gets one order by its id' }) }), { min: 1 });
 
@@ -46,6 +49,7 @@ const specWith = (units) => doc({
     Goal: prose({ example: 'The shop front shows an order to its customer.' }),
     Scope: fields({ In: text({ example: 'GET /orders/:id' }), Out: text({ example: 'listing and searching orders' }) }),
     Units: units,
+    Uses: USES.optional(),
     Contracts: prose({ example: '- `GET /orders/:id` → 200 with the order as JSON, 404 with `{ "error": "order not found" }`.' }),
     'Edge cases and errors': prose({ example: '- An id that is not a number: 404, same error.' }),
     Assumptions: prose({ example: '- An unknown id is a 404, not an empty 200.' }).optional(),
@@ -227,5 +231,5 @@ function readSpec(source) {
   const twice = acs.map((ac) => ac.id).filter((id, i, all) => all.indexOf(id) !== i);
   if (twice.length) errors.push(`more than one AC is called ${[...new Set(twice)].join(', ')}`);
   const units = value.Units?.map((u) => u.unit) ?? null;
-  return { errors, title: value.title.plain, units, acs, assumptions: value.Assumptions?.md ?? '' };
+  return { errors, title: value.title.plain, units, uses: value.Uses?.map((u) => ({ feature: u.feature, what: u.what.md })) ?? [], acs, assumptions: value.Assumptions?.md ?? '' };
 }

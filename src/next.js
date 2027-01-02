@@ -10,7 +10,7 @@ import { MAX_ROUNDS, stateAt } from './state.js';
 /** How often a pull request whose checks fail is sent back to the builder. */
 export const MAX_CI_FIXES = 3;
 /** How long CI may take before a human looks. */
-const CI_PATIENCE = 60 * 60_000;
+export const CI_PATIENCE = 60 * 60_000;
 /** The longest call Claude Code's shell allows, for the steps that take long. */
 const LONG = 'with a Bash timeout of 600000 ms';
 
