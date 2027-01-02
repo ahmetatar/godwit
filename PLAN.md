@@ -191,8 +191,10 @@ original request **before locking it**.
 
 **One intent for the whole product.** `docs/features/intent.md` keeps everything the human said, word for word and with a
 stable reference: the first request, later requests, clarifications and decisions. New words are added and approved ones
-never change. The analyst's summary stays out of it. The graph, its features and their specs are derived from this file,
-so no agent divides the request before it was reviewed. A `/godwit:change` adds the human's words to the same file.
+never change. The analyst's summary stays out of it. An answer that means nothing without its question has the question above
+the quote, after `**Asked:**`, so the quote holds the human's words alone. The graph, its features and their specs are
+derived from this file, so no agent divides the request before it was reviewed. A `/godwit:change` adds the human's
+words to the same file.
 
 ```mermaid
 flowchart TD
@@ -221,7 +223,11 @@ review](#before-approval). Agreement alone cannot settle a question the sources 
 | Traceability | Every AC points to the original wording or an explicit decision, with its expected result. |
 | Coverage | Every expected behaviour maps to an AC of some feature or to words of the human that leave it out. While one maps to neither, no new spec is locked. |
 | Assumptions | List inferred business rules, competing interpretations and any delegated choices. Record who settled each one and how. |
+| Agreement | An AC, its example and its test check the same thing. Where they do not, the reviewer records a fault. It goes back to whoever drafts, not to the human, and holds the lock until the corrected draft is compared again. |
 | Blocking | Zero unresolved gaps, contradictions or unsupported assumptions. The CLI refuses the lock and planning CI rejects missing or stale review evidence. |
+
+What the approved spec of a feature says is settled for every feature that builds on it. The reviewer reads those specs too
+and asks nothing that they answer.
 
 Keep the independent examples next to the intent, and each feature's mapping and questions next to its spec. Bind a lock
 to its own mapping and to the words that one rests on. Words about something else leave it valid, so a growing intent
@@ -258,6 +264,9 @@ shared work in its phase. The reviewer must be able to answer yes to all three q
 1. Can it start from a clean checkout of that base and prove every AC using only those prerequisites?
 2. Can it merge safely even if every remaining feature in the phase is cancelled?
 3. Does each declared dependency name something the feature actually needs to build, test or ship?
+
+A spec names the features it builds on under Uses. The CLI refuses one that need not be merged first, so a missing
+`depends_on` is found before the lock.
 
 Declare missing dependencies and remove unnecessary ones. Use priority to express which ready feature
 should go first. If two features require each other, extract a common contract or combine them as ordered units.
@@ -1099,7 +1108,7 @@ Today a human merges every pull request, so a false verdict misleads a person bu
 | C. CI starts the evaluator for every round, and only its verdicts count | made-up verdicts | a wait for CI in every round, and a Claude credential in CI |
 | D. The rounds stay as they are; CI starts the evaluator once more on the final commit | made-up verdicts, before the merge | one more evaluation for each pull request, and a Claude credential in CI |
 
-Use A only during observation. Before [step 12](#steps), require D for automatic merges. A trusted final
+Use A only during observation. Before [step 10](#steps), require D for automatic merges. A trusted final
 evaluator checks each AC without a valid independent verdict, including every untested, new, failed or
 affected AC. It may reuse measurements under the [evidence rules](#evidence-reuse). A disagreement triggers
 [automatic diagnosis](#automatic-recovery). A later pass alone cannot erase a recorded blocker.
@@ -1535,16 +1544,17 @@ branch may change neither.
   examples for the evaluator, the CI check, ui-verify, the backend and web stack contracts.
 - **Dropped:** iOS, the ledgers in `.git/`, the Stop hook as the loop, the extension system (`ui` and `pr` move into the
   core), `bin/`, `gh pr` (the cloud's GitHub proxy blocks GraphQL; `gh api` REST calls work).
-- **Open:** acproof-design (the locked design system) comes in with step 9 or stays out.
+- **Open:** acproof-design (the locked design system) comes in with step 13 or stays out.
 
 ## Steps
 
-**Step 3 is the next priority.** Each step ends with its proof. Keep merges under human control while measuring
-the automatic decisions. Enabling them requires the separate proof in step 12.
+**Step 5 is under way.** Each step ends with its proof. Keep merges under human control while measuring
+the automatic decisions. Enabling them requires the separate proof in step 10.
 
-The path to autonomous delivery runs through intent verification, independent spec review, previews,
-UI-Verify, external QA, observation, controlled automatic merges and finally autonomous graph completion.
-The earlier observations in step 3 supply the baseline. Repeat them with the full verification stack in step 11.
+The path to autonomous delivery runs through intent verification, independent spec review, holding without a human,
+previews, external QA, observation, controlled automatic merges and finally autonomous graph completion. Maintenance
+and UI feedback come after it: an approved graph runs to its end without them.
+The earlier observations in step 3 supply the baseline. Repeat them with the verification stack there is in step 9.
 
 1. **Cloud probe.** Measure what the docs do not say (table below).
    Proof: every row has a measured answer for local and cloud, and this plan is changed where one contradicts it. The
@@ -1594,7 +1604,7 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
    draft ACs. Prove the 500 TL boundary case blocks the lock. Remove a requirement, invent a business rule and
    change an approved example. Each must fail until the person resolves it and the affected mapping is current.
 5. **Independent spec review and refinement.** Implement planning, spec review, preflight, migration and setup.
-   Planning also routes a plain-language request to the [smallest action](#one-identity-across-deliveries). Until step 7
+   Planning also routes a plain-language request to the [smallest action](#one-identity-across-deliveries). Until step 12
    it names a fix or a follow-up unit without starting one.
    Proof: start from intent and revise one planning pull request with twenty specs across phases. Catch an undeclared
    shared dependency, an undeclared regular dependency, a shared feature that needs login, contradictory ACs,
@@ -1617,57 +1627,29 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
    Add a node while a run is active, revise a contract and revoke merge authority. A fresh clone must respect the
    original scope, pause affected work and honor the revocation. Expiring the budget and restarting grants no more
    time. Recover after a lost push or merge response without duplicate branches, pull requests or merges.
-7. **Maintenance.** Implement `/godwit:fix`, extend `/godwit:change` and show follow-ups in `/godwit:status`.
-   - Report a login bug by pull request number and description, then report a different fault after merge by
-     feature id and free text alone. Try both quoted and unquoted ids without a GitHub issue. Prove the first
-     fix keeps its pull request and the second opens a new one. Both keep the graph and locks byte-for-byte intact.
-     See the regression fail before the fix, pass after it and catch a reintroduced fault in later CI.
-   - Fix one issue by number. Then run five labeled release bugs with and without `/goal`. Include two reports
-     on one feature and one blocked report. Verify the other four reach review, the shared pull request proves
-     both fixes and the run exits 2. Supply the missing detail and resume in a fresh clone. A sixth issue added
-     meanwhile waits. Reach exit 0 with all five verified and still open. Confirm each closes when a human
-     merges the linked pull request into the default branch.
-   - Add duplicate email rejection to registration and revise the password rule. Preserve the other AC ids,
-     show the changed approvals and require a human merge. Reject a missing, repeated or invented verdict.
-     Show that a new login method calls for a unit on the same node, while a separate capability goes to planning.
-   - Try the [snapshot variant](#a-new-unit-on-an-accepted-feature). Keep the original orders phase accepted.
-     Hold export through planning, green CI and a restart. Let favorites proceed. Verify the approved snapshot
-     merge releases export. Reject stale evidence, duplicate deliveries and a cycle through the follow-up.
-   - Resume a follow-up from a fresh clone. An earlier passing delivery cannot satisfy the new report. Compare
-     files touched, evaluator input and tokens with the initial implementation.
-8. **Preview deployment.** Prove the [preview contract](#previews-a-plugin-of-its-own) on a web project and
+7. **Preview deployment.** Prove the [preview contract](#previews-a-plugin-of-its-own) on a web project and
    an isolated API target. Update the pull request during a deployment, reject the old target and clean up on close.
-9. **UI and browser feedback.** Add ui-verify to the AC tests for projects with a Figma or Penpot design. The CLI
-   and CI run it without tokens. The evaluator reuses those measurements.
-   Change a single view, a shared font and a backend-only route. Check the exact cases selected for each.
-   Remove a mapping and verify automatic expansion to full coverage. Change the viewport, design, fixture or
-   tool revision and prove stale evidence is rejected. Verify that unchanged trusted inputs can be reused.
-   Proof: find and fix a design mismatch. Report an off-screen login button by feature id and by pull request
-   number with a screenshot. Reproduce at 390 × 844, test the fix, verify it independently and show both images
-   and the current preview. Require a human merge on an `auto` feature. A failure to reproduce cannot pass as fixed.
-10. **External QA integration with TestSprite.** Prove the [provider contract](#independent-verification) on a
-    browser journey and API workflow. Plant a defect that passes the original ACs. Capture it on the preview,
-    repair it and catch its reintroduction. Reject a modified suite, skipped or missing case, stale deployment,
-    unavailable provider, depleted credits and a forged success comment. Show that unrelated work continues.
-    Restore service, expire a preview and lose a provider response. Recover automatically without duplicate
-    submissions. Inject inconsistent outcomes and verify that retries alone cannot clear a failure.
-11. **Auto-merge observation mode.** Compare against human reviews and the step 3 baseline. Report unique defects,
-    false alarms, escaped faults, latency and cost. Replay the `rooms` question and required `skipped` and `neutral`
-    checks. Each holds the delivery until resolved. Demonstrate that no observation changes the base.
-    Compare selected and full suites on identical commits. Plant a missed dependency and prove the system
-    disables the faulty selection rule, invalidates affected results and runs full verification automatically.
-12. **Controlled automatic merges.** Compare observed decisions with human review outcomes. Test in a disposable
+8. **External QA integration with TestSprite.** Prove the [provider contract](#independent-verification) on a
+   browser journey and API workflow. Plant a defect that passes the original ACs. Capture it on the preview,
+   repair it and catch its reintroduction. Reject a modified suite, skipped or missing case, stale deployment,
+   unavailable provider, depleted credits and a forged success comment. Show that unrelated work continues.
+   Restore service, expire a preview and lose a provider response. Recover automatically without duplicate
+   submissions. Inject inconsistent outcomes and verify that retries alone cannot clear a failure.
+9. **Auto-merge observation mode.** Compare against human reviews and the step 3 baseline. Report unique defects,
+   false alarms, escaped faults, latency and cost. Replay the `rooms` question and required `skipped` and `neutral`
+   checks. Each holds the delivery until resolved. Demonstrate that no observation changes the base.
+   Compare selected and full suites on identical commits. Plant a missed dependency and prove the system
+   disables the faulty selection rule, invalidates affected results and runs full verification automatically.
+10. **Controlled automatic merges.** Compare observed decisions with human review outcomes. Test in a disposable
     project with explicit human enablement. Prove the last authorized shared merge unlocks regular work.
     Verify that an automatic regular merge unlocks its dependants only when all their prerequisites have landed.
     A manual node, absent policy, human AC, spec change, unresolved decision, stale head or base, failed check,
     disabled project or attempted self-authorization each prevents automatic merge.
     Show that an agent cannot invoke a privileged merge or change its own authority.
-    Repeat the maintenance proof after an automatic merge. Race a human report with a merge and account for the
-    report on either the open pull request or a new follow-up. A fix for a human report, in the UI or not, waits
-    for a human merge on an `auto` feature, including after a restart. Leave projects in observation mode until
-    their owners opt in.
-13. **Autonomous graph completion.** Start two fully authorized phases once. Include shared work, a dependency,
-    an existing feature's follow-up and a high-risk sandbox workflow. Confirm every merge remotely before
+    Leave projects in observation mode until their owners opt in. Until UI feedback is built, a delivery that
+    touches an approved design waits for a human merge.
+11. **Autonomous graph completion.** Start two fully authorized phases once. Include shared work, a dependency
+    and a high-risk sandbox workflow. Confirm every merge remotely before
     scheduling dependants. Lose the driver, interrupt a provider and move the base during verification.
     Inject a regression caught only at the phase boundary. Prove automatic repair, merge and full rerun
     before the second phase opens. Kill the session after the final merge and recover the final suite.
@@ -1675,6 +1657,35 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
     evidence, no duplicate merges and no success before the final passing result. Separately exhaust the
     recovery budget and prove the affected work stays blocked without a manual bypass. Test mixed runs
     separately for manual gates, independent progress and feature and phase scope limits.
+12. **Maintenance.** Implement `/godwit:fix`, extend `/godwit:change` and show follow-ups in `/godwit:status`.
+    - Report a login bug by pull request number and description, then report a different fault after merge by
+      feature id and free text alone. Try both quoted and unquoted ids without a GitHub issue. Prove the first
+      fix keeps its pull request and the second opens a new one. Both keep the graph and locks byte-for-byte intact.
+      See the regression fail before the fix, pass after it and catch a reintroduced fault in later CI.
+    - Fix one issue by number. Then run five labeled release bugs with and without `/goal`. Include two reports
+      on one feature and one blocked report. Verify the other four reach review, the shared pull request proves
+      both fixes and the run exits 2. Supply the missing detail and resume in a fresh clone. A sixth issue added
+      meanwhile waits. Reach exit 0 with all five verified and still open. Confirm each closes when a human
+      merges the linked pull request into the default branch.
+    - Add duplicate email rejection to registration and revise the password rule. Preserve the other AC ids,
+      show the changed approvals and require a human merge. Reject a missing, repeated or invented verdict.
+      Show that a new login method calls for a unit on the same node, while a separate capability goes to planning.
+    - Try the [snapshot variant](#a-new-unit-on-an-accepted-feature). Keep the original orders phase accepted.
+      Hold export through planning, green CI and a restart. Let favorites proceed. Verify the approved snapshot
+      merge releases export. Reject stale evidence, duplicate deliveries and a cycle through the follow-up.
+    - Resume a follow-up from a fresh clone. An earlier passing delivery cannot satisfy the new report. Compare
+      files touched, evaluator input and tokens with the initial implementation.
+    - Repeat the proof after an automatic merge, and in an autonomous graph that schedules a follow-up. Race a human
+      report with a merge and account for the report on either the open pull request or a new follow-up. A fix for a
+      human report, in the UI or not, waits for a human merge on an `auto` feature, including after a restart.
+13. **UI and browser feedback.** Add ui-verify to the AC tests for projects with a Figma or Penpot design. The CLI
+    and CI run it without tokens. The evaluator reuses those measurements.
+    Change a single view, a shared font and a backend-only route. Check the exact cases selected for each.
+    Remove a mapping and verify automatic expansion to full coverage. Change the viewport, design, fixture or
+    tool revision and prove stale evidence is rejected. Verify that unchanged trusted inputs can be reused.
+    Proof: find and fix a design mismatch. Report an off-screen login button by feature id and by pull request
+    number with a screenshot. Reproduce at 390 × 844, test the fix, verify it independently and show both images
+    and the current preview. Require a human merge on an `auto` feature. A failure to reproduce cannot pass as fixed.
 14. **Parallel execution.** Run the [bookings variant](#a-feature-that-needs-two-merges) with limits of 1 and 3.
     Prove the same dependency rules and deterministic choice among ready nodes at both limits. At 3, hold
     contact open and start bookings as soon as its two prerequisites merge. Verify the worker cap, isolated
@@ -1863,3 +1874,28 @@ What went wrong or was not expected:
 Tried in the automated tests only, since the intent became one file: the answer to a finding and the review after it,
 the words read before there is a plan, an expectation no feature covers, new words that leave other features valid, a change
 with a review and `godwit sync`. Not tried at all: a cloud session, and a request with many features.
+
+## Step 5: what was measured so far
+
+The part of `/godwit:plan` that extends an approved product, tried once on 2027-01-02 with `claude -p` on Opus 5.6, in a
+throwaway shop with four accepted features, an HTTP API on Node, and a stand-in for GitHub. The request was the one of the
+[example](#extending-a-shipped-product): favorites, price drop alerts and an export to Excel.
+
+| Proof | Result |
+|---|---|
+| One phase and three nodes | yes: `price-alerts` depends on `favorites`, and `order-export` stands alone. 24 ACs, 23 of them with a test |
+| Accepted work byte for byte as it was | yes, and `godwit check` passes on the plan |
+| Questions before the approval | 17 in two rounds: 12 of the planner before the draft, 5 of the reviewer on it |
+| Cost | 4.56 dollars. About 14 minutes of work, and 18 of waiting for a check that no workflow ran |
+
+What went wrong or was not expected:
+
+- The planner put its own questions into the quote of the human's words, since an answer such as "all your suggestions are
+  fine" says nothing without them. They have a place of their own now.
+- The reviewer saw that a test left out a part of its example and only noted it. Recorded as faults, four such weaknesses were
+  corrected in the same trial without a question to the human.
+- It asked which price an old order has, which the approved spec of `orders` answers.
+- The planner read every spec of this small product, not only those the request touches.
+- That each test fails on a wrong stand-in was true, and only the planner's word for it.
+
+Not tried: 50 accepted features, a request that is partly a fix or a change, and building what was planned.
