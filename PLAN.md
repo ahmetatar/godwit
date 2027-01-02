@@ -74,8 +74,9 @@ as an accepted feature. A passing pull request can still be [waiting for a human
 | `/godwit:change <feature> <request>` | [Change the agreed behaviour](#changing-a-feature) |
 | `/godwit:status` | Report progress, open reviews, blocked work and the next action for the graph or a named scope |
 
-During maintenance, the human can start with a plain-language report. Godwit identifies the feature, unit and
-rule, then proposes the [smallest action](#one-identity-across-deliveries).
+During maintenance, the human can start with a plain-language report or request in `/godwit:plan`. It identifies the
+feature, unit and rule, then proposes the [smallest action](#one-identity-across-deliveries) and hands over to
+`/godwit:change` or `/godwit:fix` where one of those fits. Whoever knows the action can call it directly.
 
 ## Setup
 
@@ -763,6 +764,11 @@ or scope. A bug report never authorizes changing the acceptance criteria.
 | A distinct set of behaviours belongs to this feature, such as Google login | Add a unit to this node and refine its spec | Update the node |
 | A new capability can ship independently | Plan a feature | Add a node |
 | Several features need a new common capability | Plan the smallest shared feature | Add a shared node |
+
+`/godwit:plan` makes this choice, so the human never has to pick a command. Every action but a fix and a missing
+verification adds the human's words to the [intent](#intent-verification). A fix asks for nothing new. A wrong choice
+cannot go through: a fix may not touch the spec, and a change may not touch the graph, so it cannot add a unit. Each then
+says which action fits and hands over to it.
 
 Graph edits, changes to shared contracts and changes in merge authority go through [refinement](#intent-and-refinement).
 [Adding a unit](#a-new-unit-on-an-accepted-feature) to an accepted feature reopens only new and affected work. Count it as
@@ -1588,6 +1594,8 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
    draft ACs. Prove the 500 TL boundary case blocks the lock. Remove a requirement, invent a business rule and
    change an approved example. Each must fail until the person resolves it and the affected mapping is current.
 5. **Independent spec review and refinement.** Implement planning, spec review, preflight, migration and setup.
+   Planning also routes a plain-language request to the [smallest action](#one-identity-across-deliveries). Until step 7
+   it names a fix or a follow-up unit without starting one.
    Proof: start from intent and revise one planning pull request with twenty specs across phases. Catch an undeclared
    shared dependency, an undeclared regular dependency, a shared feature that needs login, contradictory ACs,
    a wrong stand-in and a missing secret. Reject ambiguous membership, invalid unit references and an unknown
@@ -1824,3 +1832,34 @@ What went wrong or was not expected:
   is kept to try `/godwit:fix` on.
 - The closing message of a run named a file that was gone and one of two decisions, and an observation of the evaluator
   was only in the chat. Since 0.6.1 both are told to add nothing to what is recorded; no run has tried that yet.
+
+## Step 4: what was measured
+
+The reviewer agent on Opus 5.6, run locally with `claude -p` on 2027-01-02 in throwaway projects. The request: shipping costs
+40 TL and is free at 500 TL and above, an order abroad always pays 120 TL, and the cart shows the cost before the customer
+pays. Each draft held one planted fault in its spec and, where it has one, its test.
+
+| Draft | Result | Seconds | Cost in dollars |
+|---|---|---|---|
+| Free above 500 instead of at 500 | found, lock refused | 33 | 0.12 |
+| The rule for orders abroad removed | found, lock refused | 34 | 0.13 |
+| An invented rule: members ship free | found, lock refused | 26 | 0.11 |
+| The example of an approved AC changed | found, lock refused | 17 | 0.07 |
+| Nothing wrong | no question, locked | 23 | 0.10 |
+
+Before one intent was kept for the whole product, the same drafts were run with an `intent.md` for each feature:
+
+- All four faults were found there too. The first draft was then corrected by the human's answers, its next review had no
+  finding, and the lock was written.
+- The right draft got three questions. Two were correct: the tests written for the trial passed whatever all but their last
+  line found. The third was about discounts, which the product does not have. The agent is now told not to ask that.
+
+What went wrong or was not expected:
+
+- Three of the four faulty drafts also got a question about the cart before the address is known. The request does leave that
+  open, but the right draft leaves it open too and was not asked. What gets asked varies between runs.
+- With only some commands allowed, Claude Code refused the JSON given to `godwit review` on stdin. With Bash allowed it did not.
+
+Tried in the automated tests only, since the intent became one file: the answer to a finding and the review after it,
+the words read before there is a plan, an expectation no feature covers, new words that leave other features valid, a change
+with a review and `godwit sync`. Not tried at all: a cloud session, and a request with many features.
