@@ -1,13 +1,15 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GodwitError, bullets, sha256 } from './core.js';
+import { parseSpec } from './docs.js';
 import { changedFiles, commitsTouching, filesAt, forkPoint, readAllAt, readAt } from './git.js';
 import { draftGraph, unitProblems } from './graph.js';
+import { draftFiles, intentProblems } from './intent.js';
 import { ARCHITECTURE, FEATURES, GRAPH, WORKFLOW, draftSpec, isNote, paths } from './project.js';
 
 /**
- * lock.json: { feature, lockedAt, files: { path: sha256 }, gates: sha256 }. It holds the hashes of the spec, its AC tests
- * and the gates. The spec is approved once this file is on the remote base branch; nothing here says who approved it.
+ * lock.json: { feature, lockedAt, files: { path: sha256 }, gates: sha256 }. It holds the hashes of the spec, its intent, its
+ * AC tests and the gates. The spec is approved once this file is on the remote base branch; nothing here says who approved it.
  *
  * A human who wants something else once the feature is built has the spec changed on the feature's own branch (godwit
  * change). That lock also has `change`: { from, asked: [], files: { path: sha256 | null } }: the hash of the approved lock
@@ -32,7 +34,8 @@ export function writeLock(project, id, change) {
   if (!node) throw new GodwitError(`${id} is not in ${GRAPH} at HEAD: add it and commit first.`);
   const spec = draftSpec(project, id);
   const tests = [...new Set(spec.acs.flatMap((ac) => ac.tests))];
-  const isNew = !change && !lockAt(project, project.baseRef, id);
+  const approved = lockAt(project, project.baseRef, id);
+  const isNew = !change && !approved;
   const problems = [
     ...(isNew && !spec.units ? [`${paths(id).spec} has no Units section; godwit card spec shows its form`] : []),
     ...unitProblems(node, spec),
@@ -40,7 +43,14 @@ export function writeLock(project, id, change) {
     ...tests.filter((t) => !inside(project.testRoots)(t)).map((t) => `${t} is outside the test roots (${project.testRoots.join(', ')})`),
   ];
   if (problems.length) throw new GodwitError(`${id} cannot be locked:\n${bullets(problems).join('\n')}`);
-  const files = Object.fromEntries([paths(id).spec, ...tests].map((p) => [p, hashOf(project, p)]));
+  const files = draftFiles(project, id, spec);
+  const { intent } = paths(id);
+  const text = existsSync(join(project.root, intent)) ? readFileSync(join(project.root, intent), 'utf8') : null;
+  if (text !== null || needsIntent(approved, id)) {
+    const unsettled = intentProblems(project, id, text, files, spec);
+    if (unsettled.length) throw new GodwitError(`${id} cannot be locked:\n${bullets(unsettled).join('\n')}`);
+    files[intent] = hashOf(project, intent);
+  }
   // the time makes locking an unchanged spec again a new approval, with its rounds counted from zero
   const lock = { feature: id, lockedAt: new Date().toISOString(), files, gates: gatesHash(project) };
   if (change) {
@@ -49,6 +59,19 @@ export function writeLock(project, id, change) {
   }
   writeFileSync(join(project.root, paths(id).lock), `${JSON.stringify(lock, null, 2)}\n`);
   return lock;
+}
+
+/** Whether a spec needs its intent reviewed: every one does, but for those approved before godwit had that. */
+const needsIntent = (approved, id) => !approved || paths(id).intent in approved.files;
+
+/** Why a commit may not ask for the approval of the lock it has: its spec was not held against what the human said. */
+export function approvalProblems(project, ref, id) {
+  const { spec, intent } = paths(id);
+  const { files } = lockAt(project, ref, id);
+  if (!(intent in files)) return needsIntent(lockAt(project, project.baseRef, id), id) ? [`${paths(id).lock} has no reviewed intent: godwit lock asks for it`] : [];
+  const [text, specText] = readAllAt(project.root, ref, [intent, spec]);
+  const parsed = parseSpec(specText ?? '');
+  return parsed.errors.length ? [`${spec} cannot be used: ${parsed.errors[0]}`] : intentProblems(project, id, text, files, parsed);
 }
 
 /** A feature's lock in a commit: { hash, files, gates, change }, or null when it has none. */

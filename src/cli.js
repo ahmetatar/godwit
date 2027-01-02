@@ -9,6 +9,7 @@ import { failures, record } from './evidence.js';
 import { currentBranch, git } from './git.js';
 import { VIEWS, line, printGraph, viewOf } from './graph-view.js';
 import { preTool, sessionStart } from './hook.js';
+import { draftIntent, recordReview, reviewerBrief, stepFor } from './intent.js';
 import { verdictsFrom } from './judge.js';
 import { writeLock } from './lock.js';
 import { nextStep, requireBranch } from './next.js';
@@ -81,12 +82,18 @@ const COMMANDS = {
     run: ({ project, id }) => verify(project, id),
   },
   brief: {
-    usage: 'godwit brief <builder|evaluator|change> <id>',
-    summary: 'What the builder, the evaluator or a change of the spec starts from',
+    usage: 'godwit brief <builder|evaluator|change|reviewer> <id>',
+    summary: 'What the builder, the evaluator, a change of the spec or its reviewer starts from',
     run({ cwd, positionals: [role, ...rest] }) {
-      if (!['builder', 'evaluator', 'change'].includes(role)) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
+      if (!['builder', 'evaluator', 'change', 'reviewer'].includes(role)) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
       const id = requireId(rest, this.usage);
       const project = openProject(cwd);
+      if (role === 'reviewer') {
+        const found = draftIntent(project, id);
+        if (!['unread', 'uncompared'].includes(found.state)) return showIntent(id, found);
+        print(reviewerBrief(project, id, found));
+        return EXIT.DONE;
+      }
       if (role === 'change') {
         const first = beforeChange(project, id);
         if (first) return show(id, first, `godwit brief change ${id}`);
@@ -110,6 +117,16 @@ const COMMANDS = {
       const { files, problem } = changeSpec(project, id, readInput('what the human asked for'));
       print(`Locked, with what the human asked for:`, ...bullets(files));
       if (problem) warn(`Committed, but not pushed: ${problem}`);
+      return EXIT.DONE;
+    },
+  },
+  review: {
+    usage: 'godwit review <id>   (one pass of the review as JSON on stdin)',
+    summary: 'The reviewer only: record what it expects from the human\'s words, then how the draft compares with that',
+    run({ project, id }) {
+      const found = recordReview(project, id, readInput('the review as JSON'));
+      if (found.state !== 'uncompared') return showIntent(id, found);
+      print(`Recorded. Now the draft: godwit brief reviewer ${id}`);
       return EXIT.DONE;
     },
   },
@@ -177,7 +194,7 @@ const COMMANDS = {
     },
   },
   card: {
-    usage: 'godwit card <architecture|spec|decisions>',
+    usage: 'godwit card <architecture|spec|intent|decisions>',
     summary: 'The format of a document, to read before writing one',
     run({ positionals: [kind] }) {
       if (!Object.hasOwn(SCHEMAS, kind ?? '')) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
@@ -217,7 +234,7 @@ function hookCall(text) {
 }
 
 /** The commands whose only argument is a feature's id. */
-const WITH_ID = ['verify', 'change', 'judge', 'pr', 'wait', 'lock'];
+const WITH_ID = ['verify', 'change', 'review', 'judge', 'pr', 'wait', 'lock'];
 
 /** What a run is started with: a feature's or a phase's id, or --graph. */
 function selectorOf(positionals, { graph }, usage) {
@@ -233,6 +250,12 @@ function show(id, { state, code, reasons, steps, local }, again = `godwit next $
   print(`${id}: ${state}`, ...unitLine(local), ...bullets(reasons));
   if (steps.length) print('', code === EXIT.AGENT ? `Do this, then ask ${again} again:` : 'For the human:', ...steps.map((s, i) => `${i + 1}. ${s}`));
   return code;
+}
+
+/** Where the intent of a draft stands, for whoever drafts it. */
+function showIntent(id, { state, reasons }) {
+  print(`${id}: its intent is ${state}`, ...bullets([...reasons, ...(stepFor(id, state) ?? [])]));
+  return state === 'reviewed' ? EXIT.DONE : state === 'open' ? EXIT.HUMAN : EXIT.AGENT;
 }
 
 /** The feature's state on its own branch, with its spec the approved one. */

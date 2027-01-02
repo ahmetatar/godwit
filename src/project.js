@@ -12,7 +12,7 @@ export const WORKFLOW = '.github/workflows/godwit.yml';
 /** Where a feature's files are. */
 export function paths(id) {
   const dir = `${FEATURES}/${id}`;
-  return { dir, spec: `${dir}/spec.md`, lock: `${dir}/lock.json`, decisions: `${dir}/decisions.md`, evidence: `${dir}/evidence` };
+  return { dir, spec: `${dir}/spec.md`, intent: `${dir}/intent.md`, lock: `${dir}/lock.json`, decisions: `${dir}/decisions.md`, evidence: `${dir}/evidence` };
 }
 
 export const branchOf = (id) => `feature/${id}`;

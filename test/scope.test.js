@@ -122,6 +122,7 @@ test('a run goes by the approval it was started on until the human starts it ane
     });
     p.write('docs/features/search/spec.md', p.read('docs/features/contact/spec.md'));
     p.commit('Search');
+    p.review('search');
     const r = p.godwit(['lock', 'search']);
     assert.equal(r.code, 0, r.err);
   });
@@ -152,6 +153,7 @@ test('a feature that was moved, taken out or given other units is held', () => {
     const file = 'docs/features/authentication/spec.md';
     const listed = p.read(file).match(/(?:^- `[^\n]*\n)+/m)[0];
     p.write(file, p.read(file).replace(listed, `${listed.trim().split('\n').reverse().join('\n')}\n`));
+    p.review('authentication');
     const r = p.godwit(['lock', 'authentication']);
     assert.equal(r.code, 0, r.err);
   });
@@ -218,6 +220,7 @@ test('a change of a merged feature has a time of its own', () => {
   const spec = 'docs/features/contact/spec.md';
   p.write(spec, p.read(spec).replaceAll('contact-contact-form', 'contact-short-form'));
   p.write('test/acceptance/contact/contact-form.sh', '. ./test/helpers/has.sh\nhas contact-short-form\n');
+  p.review('contact', 'Make it short.');
   const r = p.godwit(['change', 'contact'], { input: 'Make it short.' });
   assert.equal(r.code, 0, r.err);
   started('contact');
@@ -256,7 +259,10 @@ test('a run of a large graph counts what is merged and what waits, and still say
       }
     });
     p.commit('Later phases');
-    for (const { id } of late) assert.equal(p.godwit(['lock', id]).code, 0);
+    for (const { id } of late) {
+      p.review(id);
+      assert.equal(p.godwit(['lock', id]).code, 0);
+    }
   });
   p.land('settings');
   const start = started('--graph');

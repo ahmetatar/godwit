@@ -92,6 +92,7 @@ test('code changed after the last unit is tested with every unit, and a change o
   const spec = 'docs/features/authentication/spec.md';
   p.write(spec, p.read(spec).replaceAll('authentication-registration', 'authentication-sign-up'));
   p.write('test/acceptance/authentication/registration.sh', '. ./test/helpers/has.sh\nhas authentication-sign-up\n');
+  p.review(ID, 'Call it sign-up.');
   assert.equal(p.godwit(['change', ID], { input: 'Call it sign-up.' }).code, 0);
   p.product('authentication-sign-up');
   assert.equal(p.godwit(['verify', ID]).code, 1);

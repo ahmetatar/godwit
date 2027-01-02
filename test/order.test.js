@@ -103,6 +103,7 @@ test('a merged feature can be changed though shared work was added since', () =>
   p.git('merge', '-q', '--no-edit', 'origin/main');
   p.write('docs/features/refunds/spec.md', spec('refunds').replaceAll('refunds-list', 'by-amount'));
   p.write('test/acceptance/refunds/list.sh', '. ./test/helpers/has.sh\nhas by-amount\n');
+  p.review('refunds', 'Sort by amount.');
   const r = p.godwit(['change', 'refunds'], { input: 'Sort by amount.' });
   assert.equal(r.code, 0, r.all);
   assert.equal(p.status('refunds'), 'unbuilt 1');
@@ -140,6 +141,7 @@ test('a new spec has to list its units; one approved without them can be locked 
   p.git('switch', '-q', 'main');
   const without = (id) => spec(id).replace(/## Units\n\n.*\n\n/, '');
   p.write('docs/features/orders/spec.md', without('orders'));
+  p.review('orders');
   assert.equal(p.godwit(['lock', 'orders']).code, 0);
   p.git('checkout', '-q', '--', '.');
   const graph = JSON.parse(p.read('docs/features/graph.json'));
@@ -151,5 +153,6 @@ test('a new spec has to list its units; one approved without them can be locked 
   p.write('docs/features/stock/spec.md', without('stock'));
   assert.match(p.godwit(['lock', 'stock']).err, /docs\/features\/stock\/spec\.md has no Units section; godwit card spec shows its form/);
   p.write('docs/features/stock/spec.md', spec('stock'));
+  p.review('stock');
   assert.equal(p.godwit(['lock', 'stock']).code, 0);
 });

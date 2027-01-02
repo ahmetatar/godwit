@@ -2,6 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GodwitError, EXIT, bullets } from './core.js';
 import { changedFiles, commitOf, currentBranch, dirtyPaths, forkPoint, git, isAncestor, push } from './git.js';
+import { newWords } from './intent.js';
 import { changeAt, follows, inside, lockAt, lockedIds, writeLock } from './lock.js';
 import { nextStep } from './next.js';
 import { some } from './order.js';
@@ -45,9 +46,11 @@ export function changeBrief(project, id) {
   const decisions = isFinished(project, project.baseRef, id) && !changeAt(project, 'HEAD', id) ? null : decisionsAt(project, id);
   if (decisions) writeFileSync(join(project.root, file), `# Decisions\n\n${decisions}\n`);
   const tests = spec.acs.flatMap((ac) => ac.tests.map((t) => `${ac.id}: ${testCommand(project, t)}`));
+  const { intent } = paths(id);
   return [
     `# Change ${id}: ${spec.title}`,
     `The spec is ${paths(id).spec}; \`godwit card spec\` prints its format. Test roots: ${project.testRoots.join(', ')}.`,
+    ...(intent in lockAt(project, 'HEAD', id).files ? [`What the human said is in ${intent}, and the change needs a review against it. \`godwit card intent\` prints its format.`] : []),
     `## Its AC tests\n\n${bullets(tests).join('\n') || 'None.'}`,
     `## What the builder chose where the spec left it open\n\n${decisions ? `They are in ${file} now. Remove the ones the change overrules and leave the others.\n\n${decisions}` : 'Nothing.'}`,
   ].join('\n\n');
@@ -68,15 +71,19 @@ export function changeSpec(project, id, input) {
   }
 
   const inRoots = inside(project.testRoots);
-  const { spec, lock, decisions } = paths(id);
+  const { spec, intent, lock, decisions } = paths(id);
   const dirty = dirtyPaths(root);
   const edited = dirty.filter((p) => p === spec || inRoots(p));
-  const foreign = dirty.filter((p) => !edited.includes(p) && ![lock, decisions].includes(p));
+  const foreign = dirty.filter((p) => !edited.includes(p) && ![lock, intent, decisions].includes(p));
   if (foreign.length) throw new GodwitError(`Nothing changed: a change of the spec touches the spec and its tests, not ${some(foreign)}.`);
   if (!edited.length) throw new GodwitError(`Nothing changed: edit ${spec} and its tests first.`);
   const taken = lockedIds(project, 'HEAD').filter((other) => other !== id)
     .flatMap((other) => edited.filter((p) => p in lockAt(project, 'HEAD', other).files).map((p) => `${p} is an AC test of ${other}`));
   if (taken.length) throw new GodwitError(`Nothing changed:\n${bullets(taken).join('\n')}`);
+
+  if (intent in approved.files && !newWords(project, id).some((words) => words.includes(asked))) {
+    throw new GodwitError(`Nothing changed: add what the human asked for to Sources in ${intent}, in the same words.`);
+  }
 
   const before = changedFiles(root, forkPoint(root, baseRef, 'HEAD'), 'HEAD').filter(inRoots);
   writeLock(project, id, {

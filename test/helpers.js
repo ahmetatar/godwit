@@ -206,11 +206,30 @@ function project(from) {
       if (p.git('status', '--porcelain')) p.commit('Graph');
       p.write(`docs/features/${id}/spec.md`, spec(id));
       for (const t of ['find', 'list']) p.write(`test/acceptance/${id}/${t}.sh`, `. ./test/helpers/has.sh\nhas ${id}-${t}\n`);
+      p.review(id);
       const r = p.godwit(['lock', id]);
       if (r.code !== 0) throw new Error(r.err);
       p.commit(`Spec of ${id}`);
       p.git('push', '-q', 'origin', 'main');
       p.git('switch', '-q', back);
+    },
+    /** Both passes of the reviewer on the draft, without a finding. words: what the human says now, as a new source. */
+    review(id = 'orders', words) {
+      const file = `docs/features/${id}/intent.md`;
+      if (!existsSync(join(p.dir, file))) p.write(file, intent(source(1, `The product has ${id}.`)));
+      if (words) {
+        const [head, ...rest] = p.read(file).split(/^(?=## (?!Sources))/m);
+        p.write(file, [`${head.trimEnd()}\n\n${source(head.match(/^### /gm).length + 1, words)}\n`, ...rest].join(''));
+      }
+      const acs = [...p.read(`docs/features/${id}/spec.md`).matchAll(/^### `(AC-\d+)`/gm)].map(([, ac]) => ac);
+      const passes = [{ expected: [{ title: `It has ${id}`, from: ['S-01'], examples: 'its lines' }] }, { criteria: acs.map((ac) => ({ ac, from: ['S-01'], covers: ['E-01'], result: 'its line' })) }];
+      // the draft may have changed and the words not: then the first pass still holds
+      const brief = p.godwit(['brief', 'reviewer', id]);
+      if (/is reviewed/.test(brief.out)) return;
+      for (const input of /first pass/.test(brief.out) ? passes : passes.slice(1)) {
+        const r = p.godwit(['review', id], { input });
+        if (r.code !== 0) throw new Error(r.all);
+      }
     },
     start: (id = 'orders') => p.git('switch', '-q', '--no-track', '-c', `feature/${id}`, 'origin/main'),
     product(...lines) {
@@ -254,6 +273,10 @@ function project(from) {
   p.hub(() => {});
   return p;
 }
+
+/** One source of intent.md, and the file with some. */
+export const source = (n, words, settles) => `### \`S-0${n}\` What the human said\n\n- **From:** the human\n${settles ? `- **Settles:** \`${settles}\`\n` : ''}\n> ${words}`;
+export const intent = (...sources) => `# Intent\n\n## Sources\n\n${sources.join('\n\n')}\n`;
 
 /** decisions.md with these choices, in its form. */
 export const choices = (...titles) => `# Decisions\n\n${titles.map((t) => `## ${t}\n\n- **Decision:** ${t}.\n- **Reason:** the spec names none.\n- **Rejected:** the other way.\n`).join('\n')}`;

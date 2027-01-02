@@ -111,8 +111,8 @@ function changePart(project, id) {
   const { root, baseRef } = project;
   const lock = lockAt(project, 'HEAD', id);
   const point = forkPoint(root, baseRef, 'HEAD');
-  const { spec } = paths(id);
-  const tests = [...new Set([...Object.keys(lock.files), ...Object.keys(lockAt(project, baseRef, id).files), ...Object.keys(change.files)])].filter((p) => p !== spec);
+  const { spec, intent } = paths(id);
+  const tests = [...new Set([...Object.keys(lock.files), ...Object.keys(lockAt(project, baseRef, id).files), ...Object.keys(change.files)])].filter((p) => p !== spec && p !== intent);
   const show = (files) => {
     const text = files.length ? git(root, 'diff', '--no-renames', point, 'HEAD', '--', ...files) : '';
     if (text.length > DIFF_ROOM) return `**Too long to show here.** Read it before you merge: \`git diff ${short(point)} ${short(change.commit)} -- ${files.join(' ')}\``;
@@ -121,10 +121,12 @@ function changePart(project, id) {
   };
   const specText = show([spec]);
   const testText = show(tests);
+  const intentText = intent in lock.files ? show([intent]) : '';
   return [
     changeMarker(lock),
     `## Changed in the spec you approved\n\nMerging approves this too. You asked for:\n\n${bullets(change.asked).join('\n')}`,
     specText || 'The text of the spec is as you approved it; only its tests changed.',
     ...(testText ? [`<details><summary>Its tests</summary>\n\n${testText}\n\n</details>`] : []),
+    ...(intentText ? [`<details><summary>What it follows from</summary>\n\n${intentText}\n\n</details>`] : []),
   ];
 }

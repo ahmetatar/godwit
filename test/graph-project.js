@@ -82,6 +82,7 @@ function approve(p) {
   }
   p.commit('Plan');
   for (const id of ids) {
+    p.review(id);
     const r = p.godwit(['lock', id]);
     if (r.code !== 0) throw new Error(r.err);
   }

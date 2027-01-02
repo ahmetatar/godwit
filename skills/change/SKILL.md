@@ -19,7 +19,10 @@ builder does that. The human approves both with the one merge of the pull reques
 4. Edit the AC tests to match. A behaviour the change adds or settles has a test, unless only a person can check it. Run each
    test you changed: it fails on an assertion, unless the product already does what it says.
 5. Remove from `decisions.md` the choices the change overrules. Leave the others word for word.
-6. Record it, with the human's own words and nothing added. It locks, commits and pushes:
+6. When the brief named `intent.md`: add the human's words to its Sources, word for word, under the next number. Then start the
+   `godwit:reviewer` agent with the id as the whole prompt, and no advice. When it ends with a finding, ask the human, add the
+   answer as a source that settles it, correct the draft and start the reviewer again. Never answer a finding yourself.
+7. Record it, with the human's own words and nothing added. It locks, commits and pushes:
 
    ```
    godwit change <id> <<'ASKED'
@@ -27,7 +30,7 @@ builder does that. The human approves both with the one merge of the pull reques
    ASKED
    ```
 
-7. Go on with the `godwit:run` skill for the same id.
+8. Go on with the `godwit:run` skill for the same id.
 
 Several wishes in one message are one change. Never start this skill for a change the human did not ask for: a spec that looks
 wrong is something to tell them.

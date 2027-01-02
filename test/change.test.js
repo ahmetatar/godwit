@@ -13,7 +13,10 @@ beforeEach(() => {
 });
 afterEach(() => p.cleanup());
 
-const asked = (words) => p.godwit(['change', 'orders'], { input: words });
+const asked = (words) => {
+  if (words.trim()) p.review('orders', words);
+  return p.godwit(['change', 'orders'], { input: words });
+};
 const body = () => p.hub().pulls.at(-1).body;
 
 /** The list's line is to be `line` from now on. */
