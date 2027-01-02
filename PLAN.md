@@ -106,7 +106,7 @@ Review the import in a planning pull request. Identify verification gaps before 
 whole plan follows from. Inspect the repository, architecture and approved graph to decide whether to start a plan
 or [extend the product](#extending-a-shipped-product). The human uses the same command in either case. For existing
 code without a graph, start with a [reviewed import](#setup). For a new product propose phases, shared work,
-features, dependencies and units. Write the graph and all proposed specs, AC tests and stand-ins. The CLI writes the
+features, dependencies and units. Write the graph and all proposed specs and AC tests. The CLI writes the
 locks. A first planning pull request can contain twenty specs and one graph. Its description indexes the specs by
 phase, calls out common contracts and human checks, and lists every request for automatic merge authority.
 
@@ -117,7 +117,7 @@ checks are proven. The human approves the scope, policy and exceptions in planni
 
 Keep the planning pull request open through refinement. The reviewer checks for contradictions across the product.
 The human can answer questions, split a feature or change a contract over several days. Revise the graph and
-affected specs on the same branch, rerun the affected trials and review the result together.
+affected specs on the same branch and review the result together.
 The human sees what changed since the last review. The planning pull request contains no feature implementation.
 
 `/godwit:spec <id>` can still refine one feature or phase. It uses the same planning pull request and validation
@@ -129,7 +129,7 @@ Before approving an unattended graph, simulate the entire scope, including share
 boundaries. Require explicit `auto` on every delivery, project enablement, enforceable repository rules,
 machine-checkable ACs, approved designs where applicable, provider access, fixtures, recovery limits and
 enough verification budget for the full fallback. Exercise the checks in the target environment. Surface
-mandatory human reviews or missing permissions before launch. Never grant authority to satisfy preflight.
+mandatory human reviews or missing permissions before launch. Never grant authority to get a run started.
 
 Resolve product choices during planning. Turn visual expectations into measurable rules, subjective examples
 into approved outcomes and external interactions into testable sandbox scenarios. If an obligation still
@@ -281,21 +281,18 @@ request.
 
 - **Every AC says how it is checked:** by a test, a property, the evaluator or a person, with a worked example. One
   that only a person can check says why.
-- **Every AC test can tell right from wrong.** It fails on an assertion before the behaviour exists, passes on a
-  right stand-in and fails on a wrong one. Across all three trials, use the right stand-ins for earlier units
-  and only the prerequisites allowed by the [ordering rules](#shared-work-comes-first). During the build, use
-  the real implementations.
-- **A fresh spec reviewer reads the specs together.** It checks that the contracts between features agree and lists
-  unstated assumptions, contradictory ACs, existing behaviour touched without an AC and places where two builders
-  could build different things. It also writes its own rough version of the product from the specs alone, and reports
-  the faults that pass every test. Trace each requested behaviour and important edge case to an AC or an explicit
+- **Every AC test can tell right from wrong.** The planner tries it once: it fails on an assertion against the product as
+  it is, and passes on a small right version that is thrown away. The reviewer holds it against its AC's example and
+  records a test that is too loose, or that asks for more than the spec says, as a fault. During the build, the builder
+  writes unit tests of its own for both sides of every limit.
+- **A fresh reviewer reads each spec next to the others of its phase.** It checks that the contracts between features
+  agree and lists unstated assumptions, contradictory ACs, existing behaviour touched without an AC and places where two
+  builders could build different things. Trace each requested behaviour and important edge case to an AC or an explicit
   exclusion. A missing requirement can escape both tests and evaluation. Surface gaps for the human to settle
   before approval, including cases the human explicitly delegates.
-- **Preflight passed in the cloud environment the run will use.** The gates pass on the base, the product
-  starts, the services, secrets and network the selected scope needs are there, and a push works. Provide an
-  automated check for every AC in an [unattended scope](#readiness-for-autonomous-execution).
+- **Every AC of an [unattended scope](#readiness-for-autonomous-execution) has an automated check.**
 
-Planning CI checks the graph, locks, contracts and test trials. Tests for unbuilt features are expected to fail on
+Planning CI checks the graph, locks and contracts. Tests for unbuilt features are expected to fail on
 the current product. They become due as their units are built. The gates and finished features' tests must stay
 green throughout refinement. A human merges the planning pull request when these checks and review are complete.
 
@@ -390,7 +387,7 @@ and ACs. A unit id is local to its feature.
 - Both kinds may set `depends_on`. List direct prerequisites of the same kind in the same phase once each.
   Omit the field when there are none. Earlier phases and the wait for all shared work are implicit. The CLI
   derives transitive dependencies. Keep worker counts, parallel groups and execution levels out of the graph.
-- `areas` describe likely overlap. Optional `resources` name services for preflight, never credentials. Later
+- `areas` describe likely overlap. Optional `resources` name the services a feature needs, never credentials. Later
   scheduling can use both. `budget_minutes` is optional on a phase and on a node, where it can
   only tighten the phase limit. Without one a run has no time limit, and the time it took is still recorded.
 - `merge_policy` is `manual` or `auto`. Omission means `manual`, as for contact above. A shared node gets no
@@ -611,8 +608,8 @@ and contact to merge and for the full MVP regression to pass.
 | `/godwit:run --graph` | All approved nodes in the starting revision | After the last phase or when no authorized work can advance |
 
 All three enforce the same explicit and implicit dependencies, checks and merge policy. Show the scope, worker
-limit, approval revision, budget, possible automatic merges and any human gates. Repeat `preflight` in the
-execution environment before building. Check newly needed resources when a node starts.
+limit, approval revision, budget, possible automatic merges and any human gates. Before building, run the gates
+on the base and try a push once, in the environment of the run. What is missing there stops the run at its start. What only one feature misses, such as a secret, shows in its tests and blocks that feature alone.
 Recover missing resources under the [approved limits](#automatic-recovery) while independent work continues.
 
 The human can run and merge authentication alone, then run contact alone or switch to the rest of the phase or
@@ -870,8 +867,8 @@ On exit 0 or 2, show the final status and report every selected issue, including
 
 `/godwit:change authentication "Require at least 12 characters for passwords"` changes the agreed behaviour.
 Update the relevant contract, ACs and tests. Keep an existing AC's id. For a new AC, assign the next unused id
-in the feature and attach it to its unit. Run the changed tests against the current product and the right and
-wrong stand-ins. If the product already meets the new AC, show that the test still rejects the wrong stand-in.
+in the feature and attach it to its unit. Run the changed tests against the current product: a
+behaviour that is not there yet has to fail. The reviewer holds the tests against the examples, as for a new spec.
 
 The CLI locks the revision with the human's words, removes superseded decisions and resets the feature's rounds.
 Implement only the affected units. Show the request and full spec and test diff first in the implementation pull
@@ -1022,7 +1019,7 @@ of its own. That is accepted.
 In four build sessions with acproof the evaluator took 14 to 26% of the tokens. Two things there were waste, and are out:
 
 - **It does not test the tests.** acproof's evaluator broke a copy of the product for each AC to see whether the test
-  noticed. Here the stand-ins settled that before the spec was approved. The evaluator does not run the AC tests again
+  noticed. Here the reviewer settled that before the spec was approved. The evaluator does not run the AC tests again
   either; it tries what they do not: other inputs, other orders of events, the running product.
 - **It does not judge everything again after a fix.** In `book-room` one AC of 19 failed, and the second round judged all
   19 again for as many tokens as the first. Here, after any change to the code:
@@ -1080,7 +1077,7 @@ Two further rules end a loop that gets nowhere, both as `blocked`, with the deci
 - the feature used up its rounds. A round is a failed result in `evidence/`, so a usage limit or a lost VM costs none
 - a failure came back after a fresh builder, given its output, had tried to fix it
 
-An approved AC test that is wrong ends the same way. The stand-ins stop most of them before the approval. The builder may not
+An approved AC test that is wrong ends the same way. The reviewer looks for them before the approval. The builder may not
 touch one that got through: it leaves it failing and writes in `decisions.md` which test, and which sentence of the spec it
 contradicts, since its last message is lost with its session. The failure comes back, the feature is `blocked` after about two
 rounds instead of five, and the draft pull request shows the reason. `/godwit:change` with one sentence corrects the test.
@@ -1534,12 +1531,15 @@ branch may change neither.
 | A way for the builder to dispute an AC test, judged by the evaluator | the rule for a failure that comes back, with the reason in `decisions.md` | wrong tests still cost many rounds |
 | Local handoff (`handoff.md`, an exit code of its own) | an AC for a person | a project has local checks too many to do by hand |
 | Dynamic workflow | the session follows `next` | a measured run benefits from dispatching several eligible nodes |
+| A command that tries each AC test on right and wrong stand-ins, with a record the lock and CI ask for | the planner's own try, the reviewer and the builder's unit tests | a loose or wrong test gets past all of them in a real run |
+| A rough version of the product by the reviewer, a pass over all specs together | the reviewer reads each spec next to those of its phase | specs that do not fit together are found only while building |
+| A preflight of its own | the gates and a push, tried once at the start of a run | runs stop midway for something that could have been seen at the start |
 | Graph dashboard, impact reports and cost estimates | `godwit graph --json`, graph diffs and recorded run measurements | a real planning or review task needs them |
 | Projects | a cloud session | row 9 below shows a run does not go on after a usage limit |
 
 ## From acproof
 
-- **Kept:** tests written before the code and seen failing, the right and wrong stand-ins, the spec reviewer, locked
+- **Kept:** tests written before the code and seen failing, the spec reviewer, locked
   ACs and tests, an independent evaluator, property ACs, overrules as
   examples for the evaluator, the CI check, ui-verify, the backend and web stack contracts.
 - **Dropped:** iOS, the ledgers in `.git/`, the Stop hook as the loop, the extension system (`ui` and `pr` move into the
@@ -1561,7 +1561,7 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ver
    thread rows that need the Workflow tool stay open: the design no longer depends on it.
 2. **The thinnest whole loop.** Spec and lock, `next`, `status`, `verify`, `check` with its CI job, the driver skill,
    the builder, the evaluator, the limit on rounds, the wait for CI, the hook against merging, and only the part of
-   `architecture.md` these read. The spec is written, and its tests tried against the stand-ins, by hand.
+   `architecture.md` these read. The spec is written, and its tests tried against right and wrong stand-ins, by hand.
    Proof: a real backend feature goes from an approved spec to a pull request in the cloud with the Mac off. CI refuses a
    branch with a weakened test, and every exit code is tested. A planted bug that the tests miss is refused by the
    evaluator; the next round judges only that AC and those the fix can touch, and costs fewer tokens than the first. A
@@ -1603,14 +1603,15 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ver
 4. **Intent verification.** Preserve original requests and review expected behaviour independently before revealing
    draft ACs. Prove the 500 TL boundary case blocks the lock. Remove a requirement, invent a business rule and
    change an approved example. Each must fail until the person resolves it and the affected mapping is current.
-5. **Independent spec review and refinement.** Implement planning, spec review, preflight, migration and setup.
+5. **Independent spec review and refinement.** Implement planning, spec review, a check at the start of a run,
+   migration and setup.
    Planning also routes a plain-language request to the [smallest action](#one-identity-across-deliveries). Until step 12
    it names a fix or a follow-up unit without starting one.
    Proof: start from intent and revise one planning pull request with twenty specs across phases. Catch an undeclared
-   shared dependency, an undeclared regular dependency, a shared feature that needs login, contradictory ACs,
-   a wrong stand-in and a missing secret. Reject ambiguous membership, invalid unit references and an unknown
-   merge policy. Set up an empty and an existing repository, preserve a standalone feature, and show that a
-   secret removed after approval stops the affected work.
+   shared dependency, an undeclared regular dependency, a shared feature that needs login, contradictory ACs
+   and a loose AC test. Start a run where a gate fails or a push is refused, and see it stop before any building.
+   Reject ambiguous membership, invalid unit references and an unknown merge policy. Set up an empty and an existing repository, preserve a standalone feature, and show that a
+   secret removed after approval blocks only the feature that needs it.
    - **After release.** Run the [three-request example](#extending-a-shipped-product) on 50 accepted features.
      Verify the planning diff adds one phase and three nodes. Keep existing locks, specs, tests and evidence
      byte-for-byte intact. Inspect planner input for unrelated specs. Verify the existing run excludes all
@@ -1896,6 +1897,7 @@ What went wrong or was not expected:
   corrected in the same trial without a question to the human.
 - It asked which price an old order has, which the approved spec of `orders` answers.
 - The planner read every spec of this small product, not only those the request touches.
-- That each test fails on a wrong stand-in was true, and only the planner's word for it.
+- The planner tried its tests on right and wrong stand-ins, and its records show no weak test found that way. The four weak
+  tests above were found by reading, after that.
 
 Not tried: 50 accepted features, a request that is partly a fix or a change, and building what was planned.
