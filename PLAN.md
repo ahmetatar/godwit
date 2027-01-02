@@ -1759,15 +1759,16 @@ What went wrong or was not expected:
 ## Step 3: what was measured so far
 
 Project: room-booking-api, an HTTP API on Node, TypeScript and SQLite. Six features in two phases, 43 ACs at approval.
-All runs on 2026-12-31 (UTC) in cloud sessions, with godwit 0.5. A human merged every pull request.
+Their runs were on 2026-12-31 (UTC) in cloud sessions, with godwit 0.5. Two more features in a third phase, 15 ACs, ran on
+2027-01-02 with 0.6.0. A human merges every pull request.
 
 | Proof | Result |
 |---|---|
 | Shared work | yes for the order: both shared pull requests opened, and the run stopped until both were merged. A regular feature with only one of them merged was tried in the automated tests only, and so was CI's refusal |
-| Shared dependencies | in the automated tests only: `depends_on` is written, and no real run has used it yet |
+| Shared dependencies | yes: `closed-days` depends on `office-managers`. The run stopped with the first one's pull request open, stopped again when resumed before the merge, and built `closed-days` after it |
 | One feature | in part: `bookings` ran by its own id, with three units on one branch and one pull request. A feature run by itself in the middle of a phase was not tried |
 | One phase | yes: one run prepared `authentication`, `room-search` and `announcements` one after another and left `bookings` alone. With the Mac off is still open |
-| Whole graph | open: `--graph` was not run |
+| Whole graph | in part, with 0.6.0: one `--graph` run skipped six accepted features and built the two new ones, across two stops for a review. Crossing into another phase, and other work going on during a review, were not tried |
 | Quality | in the automated tests only. The two combined checks of real pull requests passed |
 | Scale | yes, locally with a stand-in for GitHub: with 1,000 features and two open pull requests, 9 GitHub calls and a builder's brief of 6.6 KB, the same as with 24. What a `--graph` run prints grew too long |
 
@@ -1782,8 +1783,10 @@ Minutes from the record of the runs. The rest of each total is opening the pull 
 | `room-search` | 6 | 2 | 2.3 | 3.2 | 1.3 | 7.2 | 1 |
 | `announcements` | 5 | 2 | 1.7 | 1.8 | 1.0 | 4.9 | 0 |
 | `bookings` | 11 | 3 | 4.4 | 5.8 | 1.0 | 11.5 | 1 |
+| `office-managers` | 8 | 2 | 2.4 | 2.1 | 1.0 | 5.9 | 0 |
+| `closed-days` | 7 | 2 | 2.2 | 2.1 | 1.0 | 5.7 | 0 |
 
-What the evaluator was worth: 3 of its 18 verdicts failed, each on code whose tests had all passed.
+What the evaluator was worth in the first six: 3 of its 18 verdicts failed, each on code whose tests had all passed.
 
 - `authentication`: a password followed by U+0000 signed in too.
 - `bookings`: a malformed start time was answered with 500, not 400.
@@ -1808,3 +1811,5 @@ What went wrong or was not expected:
 - Three features each chose to refuse text with half of a surrogate pair. Such a rule belongs in `architecture.md`.
 - SIGTERM to `npm start`, the stop `architecture.md` describes, leaves the server running. It belongs to no feature, and
   is kept to try `/godwit:fix` on.
+- The closing message of a run named a file that was gone and one of two decisions, and an observation of the evaluator
+  was only in the chat. Since 0.6.1 both are told to add nothing to what is recorded; no run has tried that yet.
