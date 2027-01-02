@@ -6,11 +6,13 @@ import { parseSpec } from './docs.js';
 import { changedFiles, commitsTouching, filesAt, forkPoint, readAllAt, readAt } from './git.js';
 import { draftGraph, placeProblems, unitProblems } from './graph.js';
 import { draftFiles, onlyAdds, standing, stepFor, uncovered, unsettled, wordsAt } from './intent.js';
-import { ARCHITECTURE, FEATURES, GRAPH, INTENT, REVIEW, WORKFLOW, draftSpec, isNote, paths } from './project.js';
+import { ARCHITECTURE, FEATURES, GRAPH, INTENT, REVIEW, WORKFLOW, draftSpec, isNote, paths, specAt } from './project.js';
+import { trialStep, untried } from './trial.js';
 
 /**
  * lock.json: { feature, lockedAt, files: { path: sha256 }, gates: sha256 }. It holds the hashes of the spec, its review
- * against the human's words, its AC tests and the gates. The spec is approved once this file is on the remote base branch; nothing here says who approved it.
+ * against the human's words, its AC tests, what trying those showed, and the gates. The spec is approved
+ * once this file is on the remote base branch; nothing here says who approved it.
  *
  * A human who wants something else once the feature is built has the spec changed on the feature's own branch (godwit
  * change). That lock also has `change`: { from, asked: [], files: { path: sha256 | null } }: the hash of the approved lock
@@ -38,6 +40,8 @@ export function writeLock(project, id, change) {
   const problems = [...lockProblemsOf(project, node, spec, !change && !approved), ...placeProblems(graph, node, spec)];
   if (problems.length) throw new GodwitError(`${id} cannot be locked:\n${bullets(problems).join('\n')}`);
   const files = draftFiles(project, id, spec);
+  const bare = !change && needsTrial(approved, files, id) && untried(project, id, spec);
+  if (bare) throw new GodwitError(`${id} cannot be locked:\n${bullets([bare, trialStep(id)]).join('\n')}`);
   const { review } = paths(id);
   if (existsSync(join(project.root, review)) || needsReview(approved, id)) {
     const words = wordsAt(project);
@@ -74,6 +78,21 @@ export function isLocked(project, id) {
   const { files, gates } = JSON.parse(readFileSync(join(project.root, lock), 'utf8'));
   const reviewed = hashOf(project, review);
   return gates === gatesHash(project) && isDeepStrictEqual(files, { ...draftFiles(project, id), ...(reviewed && { [review]: reviewed }) });
+}
+
+/** Whether AC tests have to be tried: all but those approved before godwit did that, and as they were. */
+export function needsTrial(approved, files, id) {
+  const { spec, review, trial } = paths(id);
+  if (!approved || trial in approved.files) return true;
+  return Object.keys(files).some((p) => p !== spec && p !== review && files[p] !== approved.files[p]);
+}
+
+/** Why a commit may not ask for the approval of a feature's tests. A change of a built feature has none tried yet. */
+export function trialProblems(project, ref, id) {
+  const lock = lockAt(project, ref, id);
+  if (lock.change || !needsTrial(lockAt(project, project.baseRef, id), lock.files, id)) return [];
+  const why = untried(project, id, specAt(project, ref, id), ref);
+  return why ? [why] : [];
 }
 
 /** Whether a spec has to be held against the human's words: all but those approved before godwit did that. */

@@ -4,11 +4,13 @@ import { EXIT, GodwitError, bullets, fit, sha256, short } from './core.js';
 import { FINDINGS, parseIntent, parseReview, scopeOf } from './docs.js';
 import { filesAt, forkPoint, readAllAt, readAt } from './git.js';
 import { FEATURES, INTENT, REVIEW, draftSpec, paths } from './project.js';
+import { trialLines, trialOf } from './trial.js';
 
 /**
  * docs/features/intent.md keeps everything the human said, in one place and word for word; the plan and every spec follow
  * from it. An independent reviewer reads it in two passes, and only `godwit review` writes what it finds:
- *   docs/features/review.md        what it expects from the words alone, and what later words leave out
+ *   docs/features/review.md        what it expects from the words alone, what later words leave out, and what it found
+ *                                  between the specs (joint.js)
  *   docs/features/<id>/review.md   which words and expectations each AC of a feature follows from, and the questions left
  * A feature that is changed on its own branch (godwit change) adds sources called S-<id>-<n>. What is expected from those is
  * in its own review.md, so that two such branches do not number the same thing twice.
@@ -23,19 +25,21 @@ import { FEATURES, INTENT, REVIEW, draftSpec, paths } from './project.js';
  *   reviewed   nothing is open
  */
 
-const plain = (text) => text.replace(/\s+/g, ' ').trim();
-const isText = (v) => typeof v === 'string' && v.trim() !== '';
+export const plain = (text) => text.replace(/\s+/g, ' ').trim();
+export const isText = (v) => typeof v === 'string' && v.trim() !== '';
 const hash = (value) => short(sha256(JSON.stringify(value)));
-const sealOf = ({ findings, expected, leftOut, criteria, faults }, { read, sources, draft, basis }) => hash([findings, expected, leftOut, criteria, read, sources, draft, basis, ...(faults.length ? [faults] : [])]);
+/** What came later is in the seal only when there is any, so that the reviews before it still fit theirs. */
+const sealOf = ({ findings, expected, leftOut, criteria, faults, conflicts, together, read, sources, draft, basis }) => hash([findings, expected, leftOut, criteria, read, sources, draft, basis, ...(faults.length ? [faults] : []), ...(together.length ? [[together, conflicts]] : [])]);
 /** Where the review of a scope is: a feature's id, or null for the words the whole plan follows from. */
 const reviewPath = (scope) => (scope ? paths(scope).review : REVIEW);
 
-/** What a comparison of the draft is for: the spec and the AC tests, by the hashes a lock has of them. */
+/** What a comparison of the draft is for: the spec, the AC tests and their trial, by the hashes a lock has of them. */
 const draftHash = (id, files) => hash(Object.entries(files).filter(([path]) => path !== paths(id).review).sort(([a], [b]) => (a < b ? -1 : 1)));
 
-/** The spec and its AC tests in the working tree, as { path: sha256 }; a file that is not there has null. */
+/** The spec, its AC tests and their trial in the working tree, as { path: sha256 }; a test that is not there has null. */
 export function draftFiles(project, id, spec = draftSpec(project, id)) {
-  const files = [paths(id).spec, ...new Set(spec.acs.flatMap((ac) => ac.tests))];
+  const { spec: path, trial } = paths(id);
+  const files = [path, ...new Set(spec.acs.flatMap((ac) => ac.tests)), ...(existsSync(join(project.root, trial)) ? [trial] : [])];
   return Object.fromEntries(files.map((p) => [p, existsSync(join(project.root, p)) ? sha256(readFileSync(join(project.root, p), 'utf8')) : null]));
 }
 
@@ -62,9 +66,9 @@ export function wordsAt(project, ref) {
     const review = parseReview(rest[i]);
     const at = reviewPath(scope);
     if (review.errors.length) errors.push(...review.errors.map((e) => `${at}: ${e}`));
-    else if (review.seal !== sealOf(review, review)) errors.push(`${at} was edited. Put it back; only godwit review writes it`);
+    else if (review.seal !== sealOf(review)) errors.push(`${at} was edited. Put it back; only godwit review writes it`);
     else if (!wrong.length && review.read.length && review.sources !== readHash(sources, review.read)) errors.push(`${INTENT}: words that were read were changed or removed (${review.read.join(', ')}). Put them back, and add a source for what the human says now`);
-    reviews.set(scope, { findings: [], expected: [], leftOut: [], criteria: [], faults: [], read: [], ...review });
+    reviews.set(scope, { findings: [], expected: [], leftOut: [], criteria: [], faults: [], conflicts: [], together: [], read: [], ...review });
   });
   // a branch does not have yet what was approved since it left the base
   const approved = readAt(root, forkPoint(root, baseRef, ref ?? 'HEAD'), INTENT);
@@ -238,11 +242,13 @@ export function reviewerBrief(project, id, { state }) {
   const spec = draftSpec(project, id);
   const tests = [...new Set(spec.acs.flatMap((ac) => ac.tests))];
   const used = spec.uses.map((u) => paths(u.feature).spec);
+  const trial = trialOf(project, id);
   const ownerOf = (e) => [...words.reviews].find(([scope, r]) => scope && scope !== id && r.criteria.some((c) => c.covers.includes(e.id)))?.[0];
   const [theirs, open] = [expected.filter(ownerOf), expected.filter((e) => !ownerOf(e))];
   return fit([
     `# Second pass: the draft of ${id}`,
     `## The draft\n\nRead all of it: ${[paths(id).spec, ...tests].join(', ')}.\n\nIts ACs: ${spec.acs.map((ac) => ac.id).join(', ')}.${used.length ? `\n\nIt uses what these specs say, so read them too: ${used.join(', ')}.` : ''}`,
+    ...(trial ? [`## How each test failed when godwit tried it\n\nEach passed on a right stand-in, a small version of the product.\n\n${bullets(trialLines(trial)).join('\n')}`] : []),
     `## Expected, and covered by no other feature\n\n${open.map(line).join('\n') || 'None.'}`,
     { title: '## What the human said', text: show(words.sources), command: `read ${INTENT}` },
     ...(theirs.length ? [{ title: '## Expected, and covered by another feature', text: theirs.map((e) => `${line(e)} In ${ownerOf(e)}.`).join('\n'), command: `read ${REVIEW}` }] : []),
@@ -257,11 +263,11 @@ const SHAPES = {
   uncompared: '{"criteria":[{"ac","from":["S-01"],"covers":["E-01"],"result"}],"findings":[{"kind":"gap"|"contradiction"|"assumption","about":["AC-01"],"question"}],"faults":[{"ac","what"}]}',
 };
 
-const refuseIf = (problems) => {
+export const refuseIf = (problems) => {
   if (problems.length) throw new GodwitError(`Nothing recorded:\n${bullets([...new Set(problems)]).join('\n')}`);
 };
-const isList = (v, holds) => Array.isArray(v) && v.every(holds);
-const unknown = (ids, known, at) => ids.filter((x) => !known.includes(x)).map((x) => `${at}: there is no ${x}`);
+export const isList = (v, holds) => Array.isArray(v) && v.every(holds);
+export const unknown = (ids, known, at) => ids.filter((x) => !known.includes(x)).map((x) => `${at}: there is no ${x}`);
 const twice = (ids) => ids.filter((x, i) => ids.indexOf(x) !== i).map((x) => `${x} is there more than once`);
 
 /** The next id of a kind within its scope: E-04, or E-shipping-1 in a change of shipping. */
@@ -271,17 +277,23 @@ function number(kind, scope, list, more = 0) {
   return scope ? `${kind}-${scope}-${n}` : `${kind}-${String(n).padStart(2, '0')}`;
 }
 
+export function parseAnswer(input) {
+  try {
+    return JSON.parse(input);
+  } catch (e) {
+    throw new GodwitError(`Nothing recorded: the review is not JSON (${e.message}).`);
+  }
+}
+
+/** The findings of a review with new ones: those that were there stay. */
+export const addFindings = (scope, old = [], findings) => [...old, ...findings.map((f, i) => ({ id: number('F', scope, old, i), kind: f.kind, about: [...new Set(f.about ?? [])], question: plain(f.question) }))];
+
 /** Records one pass of the reviewer. Returns where the draft, or without an id the words, stand then. */
 export function recordReview(project, id, input) {
   const words = wordsAt(project);
   const { state, reasons } = draftStanding(project, id, words);
   if (!SHAPES[state]) throw new GodwitError(`Nothing recorded: there is nothing to review now.\n${bullets(reasons).join('\n')}`, state === 'open' ? EXIT.HUMAN : EXIT.AGENT);
-  let answer;
-  try {
-    answer = JSON.parse(input);
-  } catch (e) {
-    throw new GodwitError(`Nothing recorded: the review is not JSON (${e.message}).`);
-  }
+  const answer = parseAnswer(input);
   if (state === 'unread') recordExpected(project, words, unreadScope(words, id), answer);
   else recordComparison(project, words, id, answer);
   return draftStanding(project, id);
@@ -306,7 +318,7 @@ function recordExpected(project, words, scope, answer) {
   ]);
   const before = words.reviews.get(scope) ?? {};
   const read = [...(before.read ?? []), ...fresh.map((s) => s.id)];
-  write(project, scope, {
+  writeReview(project, scope, {
     ...before,
     expected: [...(before.expected ?? []), ...expected.map((e, i) => ({ id: number('E', scope, before.expected ?? [], i), title: plain(e.title), from: [...new Set(e.from)], examples: plain(e.examples) }))],
     leftOut: [...(before.leftOut ?? []), ...leftOut.map((l) => ({ expected: l.expected, by: l.by, why: plain(l.why) }))],
@@ -338,18 +350,17 @@ function recordComparison(project, words, id, answer) {
     ...acs.filter((ac) => !mapped.includes(ac) && !about.includes(ac)).map((ac) => `${ac} has no source: name the words it follows from in criteria, or raise a finding about it`),
   ]);
   const before = words.reviews.get(id) ?? {};
-  const old = before.findings ?? [];
   const next = {
     ...before,
-    findings: [...old, ...findings.map((f, i) => ({ id: number('F', id, old, i), kind: f.kind, about: [...new Set(f.about ?? [])], question: plain(f.question) }))],
+    findings: addFindings(id, before.findings, findings),
     criteria: criteria.map((c) => ({ ac: c.ac, from: [...new Set(c.from)], covers: [...new Set(c.covers ?? [])], result: plain(c.result) })),
     faults: faults.map((f) => ({ ac: f.ac, what: plain(f.what) })),
     draft: draftHash(id, draftFiles(project, id)),
   };
-  write(project, id, { ...next, basis: basisOf(words, next) });
+  writeReview(project, id, { ...next, basis: basisOf(words, next) });
 }
 
-function write(project, scope, { findings = [], expected = [], leftOut = [], criteria = [], faults = [], read = [], sources = null, draft = null, basis = null }) {
+export function writeReview(project, scope, { findings = [], expected = [], leftOut = [], criteria = [], faults = [], conflicts = [], together = [], read = [], sources = null, draft = null, basis = null }) {
   const ticks = (list) => list.map((x) => `\`${x}\``).join(', ');
   const entry = (heading, fields) => [`### ${heading}`, fields.filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}`).join('\n')].join('\n\n');
   const part = (title, entries) => (entries.length ? [`## ${title}`, ...entries] : []);
@@ -360,11 +371,12 @@ function write(project, scope, { findings = [], expected = [], leftOut = [], cri
     ...part('Left out', leftOut.map((l) => entry(`\`${l.expected}\``, [['By', ticks([l.by])], ['Why', l.why]]))),
     ...part('Where the criteria come from', criteria.map((c) => entry(`\`${c.ac}\``, [['From', ticks(c.from)], ['Covers', ticks(c.covers)], ['Result', c.result]]))),
     ...part('To correct', faults.map((f) => entry(`\`${f.ac}\``, [['What', f.what]]))),
+    ...part('To correct between specs', conflicts.map((c) => entry(`\`${c.id}\``, [['Features', ticks(c.features)], ['What', c.what]]))),
     '## Record',
-    [['Read', ticks(read)], ['Sources', sources && ticks([sources])], ['Draft', draft && ticks([draft])], ['Basis', basis && ticks([basis])], ['Seal', ticks([seal])]].filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}`).join('\n'),
+    [['Read', ticks(read)], ['Together', ticks(together)], ['Sources', sources && ticks([sources])], ['Draft', draft && ticks([draft])], ['Basis', basis && ticks([basis])], ['Seal', ticks([seal])]].filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}`).join('\n'),
   ].join('\n\n')}\n`;
   // sealed as it reads back, since Markdown can read a text in another way than it was given
   const back = parseReview(render('none'));
   refuseIf(back.errors);
-  writeFileSync(join(project.root, reviewPath(scope)), render(sealOf(back, back)));
+  writeFileSync(join(project.root, reviewPath(scope)), render(sealOf(back)));
 }

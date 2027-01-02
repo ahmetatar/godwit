@@ -2,7 +2,7 @@ import { EXIT, bullets, print, sleep, warn } from './core.js';
 import { changedFiles, commitOf, filesAt, forkPoint, rewritten } from './git.js';
 import { loadGraph } from './graph.js';
 import { openPull, slugOf } from './github.js';
-import { changeAt, follows, lockAt, lockProblems, lockedIds, wordProblems } from './lock.js';
+import { changeAt, follows, lockAt, lockProblems, lockedIds, trialProblems, wordProblems } from './lock.js';
 import { builtOn, orderOf, some } from './order.js';
 import { isPlan, planProblems } from './plan.js';
 import { FEATURES, GRAPH, branchOf, paths, requireBase, specAt } from './project.js';
@@ -48,6 +48,7 @@ export function check(project, { head, branch, part = { number: 1, of: 1 }, wait
 
   const approvals = changed.filter((p) => p.startsWith(`${FEATURES}/`) && p.endsWith('/lock.json'));
   for (const [id, list] of wordProblems(project, 'HEAD', intact, changed, built)) fail(id ?? 'the plan', list);
+  for (const id of intact.filter((x) => !built.includes(x) && approvals.includes(paths(x).lock))) fail(id, trialProblems(project, 'HEAD', id));
   if (approvals.length) print('Merging this approves, changes or takes back:', ...bullets(approvals), '');
 
   // the other parts would only say the same again
