@@ -50,4 +50,5 @@ JSON
 Every AC of the brief is in `verdicts` or `untouched`, once. One that passed before and is judged again also has
 `"reach": "how the diff can touch it"`. A reason is one or two sentences. If it refuses your answer, correct
 what it names. A recorded failure or blocker ends the evaluation. Never resubmit to remove it.
-End with the line `godwit judge` printed last.
+What a human should know about an AC goes in its reason, and an open question in `blockers`: nothing else is kept. Your last
+message is the line `godwit judge` printed last, and only that.
