@@ -111,7 +111,7 @@ export function carries(root, from, to, baseRef, isNote) {
   while (at !== from) {
     const [first, second, ...more] = git(root, 'rev-list', '--parents', '-n', '1', at).split(' ').slice(1);
     if (!first || more.length) return false;
-    const clean = second ? isCleanBaseMerge(root, at, first, second, baseRef) : onlyNotes(first, at);
+    const clean = second ? isCleanBaseMerge(root, at, first, second, baseRef, onlyNotes) : onlyNotes(first, at);
     if (!clean) return false;
     at = first;
     if (onlyNotes(from, at)) return true;
@@ -119,11 +119,18 @@ export function carries(root, from, to, baseRef, isNote) {
   return true;
 }
 
-/** A merge of the base that holds exactly what git makes of its two sides. */
-function isCleanBaseMerge(root, merge, first, second, baseRef) {
+/** A merge of the base that holds exactly what git makes of its two sides, notes aside. */
+function isCleanBaseMerge(root, merge, first, second, baseRef, onlyNotes) {
   if (!isAncestor(root, second, baseRef)) return false;
-  const tree = tryGit(root, 'merge-tree', '--write-tree', first, second);
-  return tree !== null && tree.split('\n')[0] === git(root, 'rev-parse', `${merge}^{tree}`);
+  const { tree } = tryMerge(root, first, second);
+  return tree !== null && onlyNotes(tree, merge);
+}
+
+/** What git makes of two commits: { tree, clashes }. The files in conflict are in the tree with their marks. */
+export function tryMerge(root, first, second) {
+  const r = run(root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', first, second]);
+  const [tree, ...clashes] = r.status === 0 || r.status === 1 ? nulls(r.stdout) : [null];
+  return { tree, clashes };
 }
 
 /** Brings origin's base and the feature's branch, when origin has it, up to date here. */

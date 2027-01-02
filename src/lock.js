@@ -4,12 +4,12 @@ import { GodwitError, bullets, sha256 } from './core.js';
 import { parseSpec } from './docs.js';
 import { changedFiles, commitsTouching, filesAt, forkPoint, readAllAt, readAt } from './git.js';
 import { draftGraph, unitProblems } from './graph.js';
-import { draftFiles, intentProblems } from './intent.js';
-import { ARCHITECTURE, FEATURES, GRAPH, WORKFLOW, draftSpec, isNote, paths } from './project.js';
+import { draftFiles, onlyAdds, standing, stepFor, uncovered, unsettled, wordsAt } from './intent.js';
+import { ARCHITECTURE, FEATURES, GRAPH, INTENT, REVIEW, WORKFLOW, draftSpec, isNote, paths } from './project.js';
 
 /**
- * lock.json: { feature, lockedAt, files: { path: sha256 }, gates: sha256 }. It holds the hashes of the spec, its intent, its
- * AC tests and the gates. The spec is approved once this file is on the remote base branch; nothing here says who approved it.
+ * lock.json: { feature, lockedAt, files: { path: sha256 }, gates: sha256 }. It holds the hashes of the spec, its review
+ * against the human's words, its AC tests and the gates. The spec is approved once this file is on the remote base branch; nothing here says who approved it.
  *
  * A human who wants something else once the feature is built has the spec changed on the feature's own branch (godwit
  * change). That lock also has `change`: { from, asked: [], files: { path: sha256 | null } }: the hash of the approved lock
@@ -44,12 +44,13 @@ export function writeLock(project, id, change) {
   ];
   if (problems.length) throw new GodwitError(`${id} cannot be locked:\n${bullets(problems).join('\n')}`);
   const files = draftFiles(project, id, spec);
-  const { intent } = paths(id);
-  const text = existsSync(join(project.root, intent)) ? readFileSync(join(project.root, intent), 'utf8') : null;
-  if (text !== null || needsIntent(approved, id)) {
-    const unsettled = intentProblems(project, id, text, files, spec);
-    if (unsettled.length) throw new GodwitError(`${id} cannot be locked:\n${bullets(unsettled).join('\n')}`);
-    files[intent] = hashOf(project, intent);
+  const { review } = paths(id);
+  if (existsSync(join(project.root, review)) || needsReview(approved, id)) {
+    const words = wordsAt(project);
+    const open = unsettled(words, id, files, spec);
+    const problems = open.length ? open : uncovered(words, graph.nodes.map((n) => n.id));
+    if (problems.length) throw new GodwitError(`${id} cannot be locked:\n${bullets(problems).join('\n')}`);
+    files[review] = hashOf(project, review);
   }
   // the time makes locking an unchanged spec again a new approval, with its rounds counted from zero
   const lock = { feature: id, lockedAt: new Date().toISOString(), files, gates: gatesHash(project) };
@@ -61,17 +62,34 @@ export function writeLock(project, id, change) {
   return lock;
 }
 
-/** Whether a spec needs its intent reviewed: every one does, but for those approved before godwit had that. */
-const needsIntent = (approved, id) => !approved || paths(id).intent in approved.files;
+/** Whether a spec has to be held against the human's words: all but those approved before godwit did that. */
+const needsReview = (approved, id) => !approved || paths(id).review in approved.files;
 
-/** Why a commit may not ask for the approval of the lock it has: its spec was not held against what the human said. */
-export function approvalProblems(project, ref, id) {
-  const { spec, intent } = paths(id);
-  const { files } = lockAt(project, ref, id);
-  if (!(intent in files)) return needsIntent(lockAt(project, project.baseRef, id), id) ? [`${paths(id).lock} has no reviewed intent: godwit lock asks for it`] : [];
-  const [text, specText] = readAllAt(project.root, ref, [intent, spec]);
-  const parsed = parseSpec(specText ?? '');
-  return parsed.errors.length ? [`${spec} cannot be used: ${parsed.errors[0]}`] : intentProblems(project, id, text, files, parsed);
+/**
+ * Why a commit may not ask for the approval of what it changed in the plan: the human's words, a review of them or a lock.
+ * @param {string[]} ids the features whose locks count
+ * @param {string[]} changed the files that differ from the base
+ * @param {string[]} built the features the commit builds: others that new words touch are not theirs to revise
+ * @returns {[string | null, string[]][]} by feature; null: of the plan as a whole
+ */
+export function wordProblems(project, ref, ids, changed, built) {
+  const isNew = (id) => changed.includes(paths(id).lock);
+  const locks = new Map(ids.map((id) => [id, lockAt(project, ref, id)]));
+  const isReviewed = (id) => paths(id).review in locks.get(id).files;
+  const bare = ids.filter((id) => isNew(id) && !isReviewed(id) && needsReview(lockAt(project, project.baseRef, id), id));
+  const touched = changed.some((p) => p === INTENT || p === REVIEW || ids.some((id) => p === paths(id).review)) || ids.some((id) => isNew(id) && isReviewed(id));
+  const found = bare.map((id) => [id, [`${paths(id).lock} has no review against the human's words: godwit lock asks for it`]]);
+  if (!touched) return found;
+  const words = wordsAt(project, ref);
+  const whole = standing(words, null);
+  if (whole.state !== 'reviewed') return [...found, [null, [...whole.reasons, ...stepFor(null, whole.state)]]];
+  const mine = ids.filter((id) => isReviewed(id) && (!built.length || built.includes(id)));
+  const specs = readAllAt(project.root, ref, mine.map((id) => paths(id).spec));
+  return [...found, [null, uncovered(words, ids)], ...mine.map((id, i) => {
+    const { files } = locks.get(id);
+    const spec = isNew(id) ? parseSpec(specs[i] ?? '') : { errors: [], assumptions: '' };
+    return [id, spec.errors.length ? [`${paths(id).spec} cannot be used: ${spec.errors[0]}`] : unsettled(words, id, files, spec)];
+  })];
 }
 
 /** A feature's lock in a commit: { hash, files, gates, change }, or null when it has none. */
@@ -133,7 +151,10 @@ export function guardedChanges(project, ref, id) {
   const others = changedFiles(project.root, point, ref)
     .filter((p) => p === ARCHITECTURE || p === WORKFLOW || inRoots(p) || (p.startsWith(`${FEATURES}/`) && !note(p)))
     .filter((p) => !(p in allowed) && !(change && p === paths(id).lock));
-  return [...wrong, ...others];
+  // the words of a reviewed change have to be there, not only to be right
+  const touched = paths(id).review in allowed || changedFiles(project.root, point, ref).includes(INTENT);
+  const words = touched && !(change && onlyAdds(project, point, ref, id)) ? [INTENT] : [];
+  return [...wrong, ...others, ...words];
 }
 
 export const gatesChanged = (project, lock) => lock.gates !== gatesHash(project);

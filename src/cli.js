@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { opening, stylesFor } from './banner.js';
 import { builderBrief, evaluatorBrief } from './brief.js';
-import { beforeChange, changeBrief, changeSpec } from './change.js';
+import { beforeChange, changeBrief, changeSpec, syncWords } from './change.js';
 import { check } from './check.js';
 import { EXIT, GodwitError, bullets, print, readInput, short, sleep, warn } from './core.js';
 import { SCHEMAS, formatCard } from './docs.js';
@@ -9,7 +9,7 @@ import { failures, record } from './evidence.js';
 import { currentBranch, git } from './git.js';
 import { VIEWS, line, printGraph, viewOf } from './graph-view.js';
 import { preTool, sessionStart } from './hook.js';
-import { draftIntent, recordReview, reviewerBrief, stepFor } from './intent.js';
+import { draftStanding, recordReview, reviewerBrief, stepFor, uncovered, wordsAt } from './intent.js';
 import { verdictsFrom } from './judge.js';
 import { writeLock } from './lock.js';
 import { nextStep, requireBranch } from './next.js';
@@ -82,15 +82,16 @@ const COMMANDS = {
     run: ({ project, id }) => verify(project, id),
   },
   brief: {
-    usage: 'godwit brief <builder|evaluator|change|reviewer> <id>',
+    usage: 'godwit brief <builder|evaluator|change|reviewer> <id>   (reviewer also: --intent)',
     summary: 'What the builder, the evaluator, a change of the spec or its reviewer starts from',
-    run({ cwd, positionals: [role, ...rest] }) {
-      if (!['builder', 'evaluator', 'change', 'reviewer'].includes(role)) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
-      const id = requireId(rest, this.usage);
+    options: { intent: { type: 'boolean' } },
+    run({ cwd, positionals: [role, ...rest], values }) {
+      if (!['builder', 'evaluator', 'change', 'reviewer'].includes(role) || (values.intent && role !== 'reviewer')) throw new GodwitError(`Usage: ${this.usage}`, EXIT.USAGE);
+      const id = role === 'reviewer' ? reviewedOf(rest, values, this.usage) : requireId(rest, this.usage);
       const project = openProject(cwd);
       if (role === 'reviewer') {
-        const found = draftIntent(project, id);
-        if (!['unread', 'uncompared'].includes(found.state)) return showIntent(id, found);
+        const found = draftStanding(project, id);
+        if (!['unread', 'uncompared'].includes(found.state)) return showStanding(project, id, found);
         print(reviewerBrief(project, id, found));
         return EXIT.DONE;
       }
@@ -121,12 +122,24 @@ const COMMANDS = {
     },
   },
   review: {
-    usage: 'godwit review <id>   (one pass of the review as JSON on stdin)',
-    summary: 'The reviewer only: record what it expects from the human\'s words, then how the draft compares with that',
-    run({ project, id }) {
+    usage: 'godwit review <id> | --intent   (one pass of the review as JSON on stdin)',
+    summary: 'The reviewer only: record what it expects from the human\'s words, then how a draft compares with that',
+    options: { intent: { type: 'boolean' } },
+    run({ cwd, positionals, values }) {
+      const id = reviewedOf(positionals, values, this.usage);
+      const project = openProject(cwd);
       const found = recordReview(project, id, readInput('the review as JSON'));
-      if (found.state !== 'uncompared') return showIntent(id, found);
-      print(`Recorded. Now the draft: godwit brief reviewer ${id}`);
+      if (!['unread', 'uncompared'].includes(found.state)) return showStanding(project, id, found);
+      print(`Recorded. Go on: godwit brief reviewer ${id}`);
+      return EXIT.DONE;
+    },
+  },
+  sync: {
+    usage: 'godwit sync <id>',
+    summary: 'Take the base into a changed feature\'s branch when both added words of the human',
+    run({ project, id }) {
+      syncWords(project, id);
+      print(`${id} has the words of the base and its own.`);
       return EXIT.DONE;
     },
   },
@@ -234,7 +247,7 @@ function hookCall(text) {
 }
 
 /** The commands whose only argument is a feature's id. */
-const WITH_ID = ['verify', 'change', 'review', 'judge', 'pr', 'wait', 'lock'];
+const WITH_ID = ['verify', 'change', 'sync', 'judge', 'pr', 'wait', 'lock'];
 
 /** What a run is started with: a feature's or a phase's id, or --graph. */
 function selectorOf(positionals, { graph }, usage) {
@@ -252,9 +265,18 @@ function show(id, { state, code, reasons, steps, local }, again = `godwit next $
   return code;
 }
 
-/** Where the intent of a draft stands, for whoever drafts it. */
-function showIntent(id, { state, reasons }) {
-  print(`${id}: its intent is ${state}`, ...bullets([...reasons, ...(stepFor(id, state) ?? [])]));
+/** What a review is of: a feature's id, or null with --intent, for the words the plan follows from. */
+function reviewedOf(positionals, { intent }, usage) {
+  if (!intent) return requireId(positionals, usage);
+  if (positionals.length) throw new GodwitError(`Usage: ${usage}`, EXIT.USAGE);
+  return null;
+}
+
+/** Where a review stands, for whoever drafts the plan. */
+function showStanding(project, id, { state, reasons }) {
+  const words = wordsAt(project);
+  const left = state === 'reviewed' ? uncovered(words, [...words.reviews.keys()]) : [];
+  print(`${id ?? 'the intent'}: ${state}`, ...bullets([...reasons, ...stepFor(id, state), ...left]));
   return state === 'reviewed' ? EXIT.DONE : state === 'open' ? EXIT.HUMAN : EXIT.AGENT;
 }
 

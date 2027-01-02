@@ -19,9 +19,9 @@ builder does that. The human approves both with the one merge of the pull reques
 4. Edit the AC tests to match. A behaviour the change adds or settles has a test, unless only a person can check it. Run each
    test you changed: it fails on an assertion, unless the product already does what it says.
 5. Remove from `decisions.md` the choices the change overrules. Leave the others word for word.
-6. When the brief named `intent.md`: add the human's words to its Sources, word for word, under the next number. Then start the
+6. When the brief named `intent.md`: add the human's words at its end, word for word, under the id it gave. Then start the
    `godwit:reviewer` agent with the id as the whole prompt, and no advice. When it ends with a finding, ask the human, add the
-   answer as a source that settles it, correct the draft and start the reviewer again. Never answer a finding yourself.
+   answer under the next id of this feature as a source that settles it, correct the draft and start the reviewer again. Never answer a finding yourself.
 7. Record it, with the human's own words and nothing added. It locks, commits and pushes:
 
    ```

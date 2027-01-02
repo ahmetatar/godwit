@@ -1,12 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { GodwitError, EXIT, bullets } from './core.js';
-import { changedFiles, commitOf, currentBranch, dirtyPaths, forkPoint, git, isAncestor, push } from './git.js';
-import { newWords } from './intent.js';
+import { changedFiles, commitOf, conflicted, currentBranch, dirtyPaths, forkPoint, git, isAncestor, push, readAt, tryGit } from './git.js';
+import { hasAsked, nextSource, sourcesOf, withSources, wordsAt } from './intent.js';
 import { changeAt, follows, inside, lockAt, lockedIds, writeLock } from './lock.js';
 import { nextStep } from './next.js';
 import { some } from './order.js';
-import { branchOf, paths, requireBase, specAt, testCommand } from './project.js';
+import { INTENT, branchOf, paths, requireBase, specAt, testCommand } from './project.js';
 import { decisionsAt } from './pull.js';
 import { isFinished, stateAt } from './state.js';
 
@@ -46,11 +46,10 @@ export function changeBrief(project, id) {
   const decisions = isFinished(project, project.baseRef, id) && !changeAt(project, 'HEAD', id) ? null : decisionsAt(project, id);
   if (decisions) writeFileSync(join(project.root, file), `# Decisions\n\n${decisions}\n`);
   const tests = spec.acs.flatMap((ac) => ac.tests.map((t) => `${ac.id}: ${testCommand(project, t)}`));
-  const { intent } = paths(id);
   return [
     `# Change ${id}: ${spec.title}`,
     `The spec is ${paths(id).spec}; \`godwit card spec\` prints its format. Test roots: ${project.testRoots.join(', ')}.`,
-    ...(intent in lockAt(project, 'HEAD', id).files ? [`What the human said is in ${intent}, and the change needs a review against it. \`godwit card intent\` prints its format.`] : []),
+    ...(paths(id).review in lockAt(project, 'HEAD', id).files ? [`What the human said is in ${INTENT}; \`godwit card intent\` prints its format. Their next words on ${id} go at its end as \`${nextSource(wordsAt(project), id)}\`, and the change needs a review.`] : []),
     `## Its AC tests\n\n${bullets(tests).join('\n') || 'None.'}`,
     `## What the builder chose where the spec left it open\n\n${decisions ? `They are in ${file} now. Remove the ones the change overrules and leave the others.\n\n${decisions}` : 'Nothing.'}`,
   ].join('\n\n');
@@ -71,18 +70,18 @@ export function changeSpec(project, id, input) {
   }
 
   const inRoots = inside(project.testRoots);
-  const { spec, intent, lock, decisions } = paths(id);
+  const { spec, review, lock, decisions } = paths(id);
   const dirty = dirtyPaths(root);
   const edited = dirty.filter((p) => p === spec || inRoots(p));
-  const foreign = dirty.filter((p) => !edited.includes(p) && ![lock, intent, decisions].includes(p));
+  const foreign = dirty.filter((p) => !edited.includes(p) && ![lock, INTENT, review, decisions].includes(p));
   if (foreign.length) throw new GodwitError(`Nothing changed: a change of the spec touches the spec and its tests, not ${some(foreign)}.`);
   if (!edited.length) throw new GodwitError(`Nothing changed: edit ${spec} and its tests first.`);
   const taken = lockedIds(project, 'HEAD').filter((other) => other !== id)
     .flatMap((other) => edited.filter((p) => p in lockAt(project, 'HEAD', other).files).map((p) => `${p} is an AC test of ${other}`));
   if (taken.length) throw new GodwitError(`Nothing changed:\n${bullets(taken).join('\n')}`);
 
-  if (intent in approved.files && !newWords(project, id).some((words) => words.includes(asked))) {
-    throw new GodwitError(`Nothing changed: add what the human asked for to Sources in ${intent}, in the same words.`);
+  if (review in approved.files && !hasAsked(project, id, asked)) {
+    throw new GodwitError(`Nothing changed: add what the human asked for to ${INTENT} as \`${nextSource(wordsAt(project), id)}\`, in the same words.`);
   }
 
   const before = changedFiles(root, forkPoint(root, baseRef, 'HEAD'), 'HEAD').filter(inRoots);
@@ -95,4 +94,30 @@ export function changeSpec(project, id, input) {
   git(root, 'add', '-A', '--', lock, ...dirty);
   git(root, 'commit', '-q', '-m', `Change the spec of ${id}`, '-m', asked);
   return { files: edited, problem: push(root, branchOf(id)) };
+}
+
+/**
+ * Takes the base into a changed feature's branch when both added words to intent.md, which git cannot put together: the
+ * base's, then those of this change. Also puts intent.md back when the branch did something else to it.
+ */
+export function syncWords(project, id) {
+  const { root, baseRef } = project;
+  requireBase(project);
+  if (currentBranch(root) !== branchOf(id)) throw new GodwitError(`${branchOf(id)} is not checked out. godwit next ${id} says what to do.`);
+  const change = changeAt(project, 'HEAD', id);
+  if (!change) throw new GodwitError(`${id} is not changed on its branch: there are no words to keep. godwit next ${id} says what to do.`);
+  if (!commitOf(root, 'MERGE_HEAD')) {
+    const dirty = dirtyPaths(root);
+    if (dirty.length) throw new GodwitError(`Commit first; uncommitted: ${some(dirty)}`);
+    if (!isAncestor(root, baseRef, 'HEAD')) tryGit(root, 'merge', '-q', '--no-commit', '--no-ff', baseRef);
+  }
+  const others = conflicted(root).filter((p) => p !== INTENT);
+  if (others.length) throw new GodwitError(`${some(others)} conflict too. godwit next ${id} says what to do.`);
+  const theirs = readAt(root, commitOf(root, 'MERGE_HEAD') ?? baseRef, INTENT);
+  const mine = readAt(root, change.commit, INTENT);
+  if (!sourcesOf(mine).length) throw new GodwitError(`${INTENT} cannot be read in ${change.commit}.`);
+  writeFileSync(join(root, INTENT), withSources(theirs ?? mine, mine, id));
+  git(root, 'add', '--', INTENT);
+  if (commitOf(root, 'MERGE_HEAD')) git(root, 'commit', '-q', '--no-edit');
+  else if (dirtyPaths(root).length) git(root, 'commit', '-q', '-m', `Put back what the human said about ${id}`);
 }

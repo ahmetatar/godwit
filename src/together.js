@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { print, runShell, short, tail } from './core.js';
-import { conflicted, git, tryGit } from './git.js';
-import { specsAt } from './project.js';
+import { conflicted, git, readAt, tryGit } from './git.js';
+import { withSources } from './intent.js';
+import { INTENT, specsAt } from './project.js';
 import { passTogether, runAcs, runGates, runner } from './run.js';
 
 /**
@@ -28,7 +29,18 @@ export function tryTogether(project, heads, finished) {
   }
 }
 
-const merge = (at, sha) => tryGit(at.root, '-c', 'user.name=godwit', '-c', 'user.email=godwit@localhost', 'merge', '-q', '--no-ff', '--no-edit', sha) !== null;
+const AUTHOR = ['-c', 'user.name=godwit', '-c', 'user.email=godwit@localhost'];
+
+/** Two changes that both added words of the human fit: godwit sync puts those together once one of them is merged. */
+function merge(at, sha) {
+  if (tryGit(at.root, ...AUTHOR, 'merge', '-q', '--no-ff', '--no-edit', sha) !== null) return true;
+  const clash = conflicted(at.root);
+  if (clash.length !== 1 || clash[0] !== INTENT) return false;
+  const [ours, theirs] = ['HEAD', sha].map((ref) => readAt(at.root, ref, INTENT));
+  writeFileSync(join(at.root, INTENT), withSources(ours, theirs));
+  git(at.root, 'add', '--', INTENT);
+  return tryGit(at.root, ...AUTHOR, 'commit', '-q', '--no-edit') !== null;
+}
 
 function tryIn(at, heads, finished) {
   const problems = [];

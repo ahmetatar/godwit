@@ -4,7 +4,8 @@ import * as tmd from '../vendor/typed-markdown/typed-markdown.mjs';
  * The Markdown files godwit reads, each against a schema: what the schema does not explain is an error with its line.
  *   architecture  architecture.md
  *   spec          docs/features/<id>/spec.md
- *   intent        docs/features/<id>/intent.md: what the human said, word for word, and below it what godwit review wrote
+ *   intent        docs/features/intent.md, everything the human said, word for word
+ *   review        docs/features/review.md and docs/features/<id>/review.md, which only godwit review writes
  *   decisions     docs/features/<id>/decisions.md, what the builder chose where the spec left it open
  */
 
@@ -14,9 +15,11 @@ export const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const FEATURE_ID = { pattern: ID_PATTERN, example: 'orders' };
 const AC_ID = { pattern: /^AC-\d+$/, example: 'AC-01' };
 
-const SOURCE_ID = { pattern: /^S-\d+$/, example: 'S-01' };
-const EXPECTED_ID = { pattern: /^E-\d+$/, example: 'E-01' };
-const FINDING_ID = { pattern: /^F-\d+$/, example: 'F-01' };
+/** The ids of the human's words (S), what is expected from them (E) and the reviewer's findings (F); S-orders-1: in a change of orders. */
+const ownId = (kind) => ({ pattern: new RegExp(`^${kind}-(?:[a-z0-9][a-z0-9-]*-)?\\d+$`), example: `${kind}-01` });
+const [SOURCE_ID, EXPECTED_ID, FINDING_ID] = ['S', 'E', 'F'].map(ownId);
+/** The feature whose change an id belongs to, or null. */
+export const scopeOf = (id) => id.match(/^[SEF]-(?:(.+)-)?\d+$/)[1] ?? null;
 const ids = ({ pattern, example: one }) => tokens({ pattern, example: [one] });
 export const FINDINGS = ['gap', 'contradiction', 'assumption'];
 
@@ -83,28 +86,29 @@ const SOURCES = repeat(section({
   example: { id: 'S-01', title: 'The request', From: 'the human, on 2027-01-02, asking for the feature', body: '> Shipping is free at 500 TL and above.' },
 }), { min: 1 });
 
-const INTENT = { title: text({ example: 'Intent' }) };
-
-/** The parts only `godwit review` writes. */
-const REVIEWED = {
-  Findings: repeat(section({
-    heading: heading(3, { id: token(FINDING_ID) }),
-    fields: fields({ Kind: oneOf(FINDINGS), About: tokens({ pattern: /^(AC|S)-\d+$/, example: ['AC-01'] }).optional(), Question: text() }),
-  })).optional(),
-  'Expected behaviour': repeat(section({
-    heading: heading(3, { id: token(EXPECTED_ID), title: text() }),
-    fields: fields({ From: ids(SOURCE_ID), Examples: text() }),
-  })).optional(),
-  'Where the criteria come from': repeat(section({
-    heading: heading(3, { id: token(AC_ID) }),
-    fields: fields({ From: ids(SOURCE_ID), Covers: ids(EXPECTED_ID).optional(), Result: text() }),
-  })).optional(),
-  'Left out': repeat(section({
-    heading: heading(3, { id: token(EXPECTED_ID) }),
-    fields: fields({ By: token(SOURCE_ID), Why: text() }),
-  })).optional(),
-  Review: fields({ Sources: token(), Draft: token().optional(), Seal: token() }).optional(),
-};
+/** What `godwit review` writes, for the words of the whole plan or for one feature. */
+const REVIEW = doc({
+  title: text(),
+  sections: sections({
+    Findings: repeat(section({
+      heading: heading(3, { id: token(FINDING_ID) }),
+      fields: fields({ Kind: oneOf(FINDINGS), About: tokens({ pattern: /^(AC|S|E)-[a-z0-9-]+$/ }).optional(), Question: text() }),
+    })).optional(),
+    'Expected behaviour': repeat(section({
+      heading: heading(3, { id: token(EXPECTED_ID), title: text() }),
+      fields: fields({ From: ids(SOURCE_ID), Examples: text() }),
+    })).optional(),
+    'Left out': repeat(section({
+      heading: heading(3, { id: token(EXPECTED_ID) }),
+      fields: fields({ By: token(SOURCE_ID), Why: text() }),
+    })).optional(),
+    'Where the criteria come from': repeat(section({
+      heading: heading(3, { id: token(AC_ID) }),
+      fields: fields({ From: ids(SOURCE_ID), Covers: ids(EXPECTED_ID).optional(), Result: text() }),
+    })).optional(),
+    Record: fields({ Read: ids(SOURCE_ID).optional(), Sources: token().optional(), Draft: token().optional(), Basis: token().optional(), Seal: token() }),
+  }),
+});
 
 export const SCHEMAS = {
   architecture: doc({
@@ -126,7 +130,7 @@ export const SCHEMAS = {
     }),
   }),
   spec: specWith(UNITS),
-  intent: doc({ ...INTENT, sections: sections({ Sources: SOURCES }) }),
+  intent: doc({ title: text({ example: 'Intent' }), sections: sections({ Sources: SOURCES }) }),
   decisions: doc({
     title: text({ example: 'Decisions' }),
     body: repeat(section({
@@ -141,7 +145,7 @@ export const SCHEMAS = {
 };
 
 /** A spec as it is read: those approved before Units was a section do not have it, and godwit lock asks new ones for it. */
-const READ = { ...SCHEMAS, spec: specWith(UNITS.optional()), intent: doc({ ...INTENT, sections: sections({ Sources: SOURCES, ...REVIEWED }) }) };
+const READ = { ...SCHEMAS, spec: specWith(UNITS.optional()), review: REVIEW };
 
 const card = (kind) => tmd.card(SCHEMAS[kind], { name: kind });
 export { card as formatCard };
@@ -169,25 +173,34 @@ export function parseArchitecture(source) {
 
 export const parseDecisions = (source) => ({ errors: read('decisions', source).errors });
 
-/** intent.md: { errors, sources, findings, expected, criteria, leftOut, review }; `words` is a quote without its marks. */
+/** intent.md: { errors, sources }; `words` is a quote without its marks. */
 export function parseIntent(source) {
   const { value, errors } = read('intent', source);
   if (errors.length) return { errors };
   const sources = value.Sources.map((s) => ({
     id: s.id, title: s.title.md, from: s.From.md, settles: s.Settles ?? [], words: s.body.md.replace(/^> ?/gm, '').trim(),
   }));
-  const findings = (value.Findings ?? []).map((f) => ({ id: f.id, kind: f.Kind, about: f.About ?? [], question: f.Question.md }));
-  const expected = (value['Expected behaviour'] ?? []).map((e) => ({ id: e.id, title: e.title.md, from: e.From, examples: e.Examples.md }));
-  const criteria = (value['Where the criteria come from'] ?? []).map((c) => ({ ac: c.id, from: c.From, covers: c.Covers ?? [], result: c.Result.md }));
-  const leftOut = (value['Left out'] ?? []).map((l) => ({ expected: l.id, by: l.By, why: l.Why.md }));
-  const { Sources, Draft, Seal } = value.Review ?? {};
   const known = sources.map((s) => s.id);
   errors.push(
     ...known.filter((id, i) => known.indexOf(id) !== i).map((id) => `more than one source is called ${id}`),
     ...sources.filter((s) => !s.words).map((s) => `${s.id} quotes nothing`),
-    ...sources.flatMap((s) => s.settles.filter((id) => !findings.some((f) => f.id === id)).map((id) => `${s.id} settles ${id}, and there is no such finding`)),
   );
-  return { errors, title: value.title.md, sources, findings, expected, criteria, leftOut, review: value.Review ? { sources: Sources, draft: Draft ?? null, seal: Seal } : null };
+  return { errors, sources };
+}
+
+/** review.md: { errors, findings, expected, leftOut, criteria, read, sources, draft, basis, seal }. */
+export function parseReview(source) {
+  const { value, errors } = read('review', source);
+  if (errors.length) return { errors };
+  const { Read = [], Sources = null, Draft = null, Basis = null, Seal } = value.Record;
+  return {
+    errors,
+    findings: (value.Findings ?? []).map((f) => ({ id: f.id, kind: f.Kind, about: f.About ?? [], question: f.Question.md })),
+    expected: (value['Expected behaviour'] ?? []).map((e) => ({ id: e.id, title: e.title.md, from: e.From, examples: e.Examples.md })),
+    leftOut: (value['Left out'] ?? []).map((l) => ({ expected: l.id, by: l.By, why: l.Why.md })),
+    criteria: (value['Where the criteria come from'] ?? []).map((c) => ({ ac: c.id, from: c.From, covers: c.Covers ?? [], result: c.Result.md })),
+    read: Read, sources: Sources, draft: Draft, basis: Basis, seal: Seal,
+  };
 }
 
 /** The same specs are read again and again within one command, a thousand of them in a large graph. */

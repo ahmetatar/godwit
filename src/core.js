@@ -39,6 +39,20 @@ export function tail(text, n = 60) {
   return lines.length <= n ? lines.join('\n') : ['…', ...lines.slice(-n)].join('\n');
 }
 
+/** What an agent starts from has to fit one call: Claude Code cuts a command's output at 30,000 characters. */
+const ROOM = 28_000;
+
+/** Joins the parts; one with a `command` gives way to it when there is no room left. */
+export function fit(parts) {
+  let left = ROOM - parts.filter((p) => typeof p === 'string').reduce((n, p) => n + p.length + 2, 0);
+  return parts.map((p) => {
+    if (typeof p === 'string') return p;
+    if (p.text.length > left) return `${p.title}\n\nToo long to show here: ${p.command}`;
+    left -= p.text.length;
+    return `${p.title}\n\n${p.text}`;
+  }).join('\n\n');
+}
+
 /** Blocks for `ms`. The CLI is synchronous throughout. */
 export const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 

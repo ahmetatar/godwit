@@ -3,7 +3,7 @@ import { commitsRemoving, forkPoint, git, push, readAt } from './git.js';
 import { createPull, slugOf, updatePull } from './github.js';
 import { changeAt, lockAt } from './lock.js';
 import { markerOf } from './next.js';
-import { branchOf, paths, specAt } from './project.js';
+import { INTENT, branchOf, paths, specAt } from './project.js';
 
 /** The pull request the human reads at the end: opened or brought up to date by the CLI, so no agent words it. */
 
@@ -111,8 +111,8 @@ function changePart(project, id) {
   const { root, baseRef } = project;
   const lock = lockAt(project, 'HEAD', id);
   const point = forkPoint(root, baseRef, 'HEAD');
-  const { spec, intent } = paths(id);
-  const tests = [...new Set([...Object.keys(lock.files), ...Object.keys(lockAt(project, baseRef, id).files), ...Object.keys(change.files)])].filter((p) => p !== spec && p !== intent);
+  const { spec, review } = paths(id);
+  const tests = [...new Set([...Object.keys(lock.files), ...Object.keys(lockAt(project, baseRef, id).files), ...Object.keys(change.files)])].filter((p) => p !== spec && p !== review);
   const show = (files) => {
     const text = files.length ? git(root, 'diff', '--no-renames', point, 'HEAD', '--', ...files) : '';
     if (text.length > DIFF_ROOM) return `**Too long to show here.** Read it before you merge: \`git diff ${short(point)} ${short(change.commit)} -- ${files.join(' ')}\``;
@@ -121,7 +121,7 @@ function changePart(project, id) {
   };
   const specText = show([spec]);
   const testText = show(tests);
-  const intentText = intent in lock.files ? show([intent]) : '';
+  const intentText = review in lock.files ? show([INTENT, review]) : '';
   return [
     changeMarker(lock),
     `## Changed in the spec you approved\n\nMerging approves this too. You asked for:\n\n${bullets(change.asked).join('\n')}`,

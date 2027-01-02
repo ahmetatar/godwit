@@ -1,10 +1,10 @@
 import { EXIT, GodwitError, short } from './core.js';
 import { parseDecisions } from './docs.js';
-import { commitOf, commitsTouching, conflicted, currentBranch, dirtyPaths, fetchOrigin, forkPoint, git, isAncestor, readAt } from './git.js';
+import { commitOf, commitsTouching, conflicted, currentBranch, dirtyPaths, fetchOrigin, forkPoint, git, isAncestor, readAt, tryMerge } from './git.js';
 import { CHECK, checksOn, openPull, requiredChecks, slugOf } from './github.js';
 import { follows, lockAt } from './lock.js';
 import { orderOf, some } from './order.js';
-import { branchOf, paths } from './project.js';
+import { INTENT, branchOf, paths } from './project.js';
 import { MAX_ROUNDS, stateAt } from './state.js';
 
 /** How often a pull request whose checks fail is sent back to the builder. */
@@ -46,7 +46,7 @@ export function nextStep(project, id) {
     return agent('elsewhere', [`the feature is built on ${branch}`], [own === branch ? `git switch ${branch}` : `git switch --no-track -c ${branch} ${own ?? baseRef}`]);
   }
   const clash = conflicted(root);
-  if (clash.length) return agent('conflict', [`a merge was not finished: ${some(clash)}`], buildSteps(id));
+  if (clash.length) return agent('conflict', [`a merge was not finished: ${some(clash)}`], onlyWords(clash) && changed ? [`godwit sync ${id}`] : buildSteps(id));
   const dirty = dirtyPaths(root);
   if (dirty.length) return agent('uncommitted', [`uncommitted: ${some(dirty)}`], [`Commit it (or remove what does not belong), then: git push origin HEAD:refs/heads/${branch}`]);
   const remote = commitOf(root, `origin/${branch}`);
@@ -104,6 +104,7 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
     const guarded = local.reasons.flatMap((r) => r.match(/^(.*) is not this branch's to change$/)?.[1] ?? []);
     if (!guarded.length) return human('broken', local.reasons, [`Lock the spec again on a branch of its own (godwit lock ${id}) and merge that.`], { local });
     const { change } = local;
+    if (change && guarded.includes(INTENT)) return agent('broken', local.reasons, [`godwit sync ${id}`], { local });
     const isChanged = (p) => change && (p in local.lock.files || p in change.files);
     const back = [
       [change?.commit, guarded.filter(isChanged)],
@@ -143,7 +144,10 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
     if (count > MAX_CI_FIXES) return blocked(id, local, [`CI failed ${count} times`, ...reasons], pull);
   }
   if (pull.draft || !pull.body.includes(markerOf('passed', local)) || readAt(root, ref, paths(id).decisions) !== null) return showIt();
-  if (pull.mergeable === false) return agent('conflict', [`the branch conflicts with ${baseRef}`], build, { local, pull });
+  if (pull.mergeable === false) {
+    const steps = local.change && onlyWords(tryMerge(root, ref, baseRef).clashes) ? [`godwit sync ${id}`] : build;
+    return agent('conflict', [`the branch conflicts with ${baseRef}`], steps, { local, pull });
+  }
   // a result counts for the base it was made on: a failure may have been the old one's fault, and a pass says nothing of the new one
   if (!isAncestor(root, baseRef, ref)) {
     const reason = whyBroken();
@@ -163,6 +167,9 @@ export function deliveryStep(project, id, ref, order, hub = () => live(project))
   }
   return { state: 'done', code: EXIT.DONE, reasons: [], steps: [`The run is over. The human reads and merges ${pull.url}`], local, pull };
 }
+
+/** Whether two changes only added words of the human in the same place, which needs no builder. */
+const onlyWords = (files) => files.length === 1 && files[0] === INTENT;
 
 /** Whether a result was for the units due now. */
 const sameWork = (record, { due }) => record.units?.length === due.length;

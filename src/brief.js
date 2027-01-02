@@ -1,4 +1,4 @@
-import { bullets, short } from './core.js';
+import { bullets, fit, short } from './core.js';
 import { formatCard } from './docs.js';
 import { failures } from './evidence.js';
 import { forkPoint, git, isAncestor, lastRemoving } from './git.js';
@@ -6,21 +6,7 @@ import { failureLog, slugOf } from './github.js';
 import { MAX_ROUNDS, judgedAcs } from './state.js';
 import { FEATURES, paths, readable, specAt, testCommand } from './project.js';
 
-/** What each agent starts from, so that it opens few files. Claude Code cuts a command's output at 30,000 characters. */
-const ROOM = 28_000;
-
 const LOCKFILES = ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', '*.lock'];
-
-/** Joins the parts; one with a `command` gives way to it when there is no room left. */
-function fit(parts) {
-  let left = ROOM - parts.filter((p) => typeof p === 'string').reduce((n, p) => n + p.length + 2, 0);
-  return parts.map((p) => {
-    if (typeof p === 'string') return p;
-    if (p.text.length > left) return `${p.title}\n\nToo long to show here: ${p.command}`;
-    left -= p.text.length;
-    return `${p.title}\n\n${p.text}`;
-  }).join('\n\n');
-}
 
 /** The spec, with only the ACs of `ids` when they are given. */
 function specPart(project, id, ids) {

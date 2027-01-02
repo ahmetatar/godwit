@@ -101,12 +101,12 @@ Review the import in a planning pull request. Identify verification gaps before 
 
 ### Intent and refinement
 
-`/godwit:plan` starts from the human's description of the product. Inspect the repository, architecture
-and approved graph to decide whether to start a plan or [extend the product](#extending-a-shipped-product).
-The human uses the same command in either case. For existing code without a graph, start with a
-[reviewed import](#setup). For a new product propose phases, shared work, features, dependencies and units.
-Write the graph and all proposed specs, AC tests and stand-ins. The CLI writes the locks.
-A first planning pull request can contain twenty specs and one graph. Its description indexes the specs by
+`/godwit:plan` starts from the human's description of the product, kept in [one file](#intent-verification) that the
+whole plan follows from. Inspect the repository, architecture and approved graph to decide whether to start a plan
+or [extend the product](#extending-a-shipped-product). The human uses the same command in either case. For existing
+code without a graph, start with a [reviewed import](#setup). For a new product propose phases, shared work,
+features, dependencies and units. Write the graph and all proposed specs, AC tests and stand-ins. The CLI writes the
+locks. A first planning pull request can contain twenty specs and one graph. Its description indexes the specs by
 phase, calls out common contracts and human checks, and lists every request for automatic merge authority.
 
 The planning skill proposes a merge policy and explains which [automated checks](#verification-by-impact)
@@ -186,15 +186,19 @@ request and follows its approved merge policy.
 ### Intent verification
 
 A green AC proves the implementation agrees with one interpretation. Check that interpretation against the
-original request **before locking it**. Preserve the human's words verbatim with a stable reference and revision,
-including later clarifications and approved decisions. Keep the analyst's summary separate.
+original request **before locking it**.
+
+**One intent for the whole product.** `docs/features/intent.md` keeps everything the human said, word for word and with a
+stable reference: the first request, later requests, clarifications and decisions. New words are added and approved ones
+never change. The analyst's summary stays out of it. The graph, its features and their specs are derived from this file,
+so no agent divides the request before it was reviewed. A `/godwit:change` adds the human's words to the same file.
 
 ```mermaid
 flowchart TD
-    I["Original request and approved decisions"] --> A["Analyst"]
+    I["One intent: original request and approved decisions"] --> A["Analyst"]
     I --> R["Independent reviewer in a fresh context"]
-    A --> S["Draft spec, ACs and examples"]
-    R --> E["Record expected behaviours and boundary cases"]
+    A --> S["Graph, then draft specs, ACs and examples"]
+    R --> E["Record expected behaviours and boundary cases, once for the product"]
     S --> C["Compare both accounts against the request"]
     E --> C
     C --> Q{"Gap, contradiction or assumption?"}
@@ -205,21 +209,26 @@ flowchart TD
     V -->|Clear| L["Lock, run planning CI and request human approval"]
 ```
 
-Use the spec reviewer in two passes. In the first, give it only the original sources and approved decisions.
-Withhold the analyst's interpretation, ACs, generated tests and implementation. Record its own expected outcomes,
-counterexamples and limits before revealing the draft. In the second, reconcile the two accounts and perform
-the [whole-product review](#before-approval). Agreement alone cannot settle a question the sources leave open.
+Use the spec reviewer in two passes. In the first, give it only the intent, all of it and before it is split into
+features. New words are read by themselves, next to what was expected so far. Withhold the analyst's interpretation,
+ACs, generated tests and implementation. Record its own expected outcomes, counterexamples and limits before
+revealing the draft. In the second, reconcile the two accounts for each feature and perform the [whole-product
+review](#before-approval). Agreement alone cannot settle a question the sources leave open.
 
 | Check | Evidence required before a lock |
 |---|---|
 | Traceability | Every AC points to the original wording or an explicit decision, with its expected result. |
-| Coverage | Every requested behaviour and important edge case maps to an AC or a human-approved exclusion with a reason. |
+| Coverage | Every expected behaviour maps to an AC of some feature or to words of the human that leave it out. While one maps to neither, no new spec is locked. |
 | Assumptions | List inferred business rules, competing interpretations and any delegated choices. Record who settled each one and how. |
 | Blocking | Zero unresolved gaps, contradictions or unsupported assumptions. The CLI refuses the lock and planning CI rejects missing or stale review evidence. |
 
-Keep the mapping, independent examples and resolutions with the affected spec. Bind their revision to the lock.
-Show the differences on the planning pull request. Recheck affected mappings on refinement and on
-`/godwit:change`, preserving unrelated approvals. A human still approves changes to expected behaviour.
+Keep the independent examples next to the intent, and each feature's mapping and questions next to its spec. Bind a lock
+to its own mapping and to the words that one rests on. Words about something else leave it valid, so a growing intent
+preserves unrelated approvals. Show the differences on the planning pull request. Recheck affected mappings on
+refinement and on `/godwit:change`. A human still approves changes to expected behaviour.
+
+Two features changed at once both add words to the intent, and git cannot merge that. `godwit sync` puts the words of
+both together without a builder, and the verdicts on the code stay valid.
 
 **Acceptance example.** The request says shipping is free at 500 TL and above. The analyst writes “above 500”
 and a test charges shipping at exactly 500. The independent examples require a charge at 499.99 and free shipping
@@ -1432,11 +1441,13 @@ after the merge. In one with godwit and `preview` required, a deploy that fails 
 
 ```text
 architecture.md             project gates, quality policy and approved merge controls
+docs/features/intent.md     everything the human said, word for word; the graph and the specs follow from it
+docs/features/review.md     what the reviewer expects from those words, and what later words leave out
 docs/features/graph.json    product, ordered phases, feature nodes and permissions
 docs/features/<id>/
-  intent.md                 original sources, decisions, independent examples and AC mapping
+  review.md                 the words each AC follows from, what it covers, and the questions with their findings
   spec.md                   behaviour, contracts and ACs by unit
-  lock.json                 approval hashes for intent, spec, tests, QA expectations and gates, with any change
+  lock.json                 approval hashes for review, spec, tests, QA expectations and gates, with any change
   decisions.md              open choices on the branch until the pull request records them
   evidence/                 test results and verdicts, including failures, by delivery, unit and commit
 ```

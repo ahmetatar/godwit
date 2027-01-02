@@ -7,18 +7,21 @@ import { commitOf, readAllAt, readAt, tryGit } from './git.js';
 export const ARCHITECTURE = 'architecture.md';
 export const FEATURES = 'docs/features';
 export const GRAPH = `${FEATURES}/graph.json`;
+/** Everything the human said, and what the reviewer expects from it. */
+export const INTENT = `${FEATURES}/intent.md`;
+export const REVIEW = `${FEATURES}/review.md`;
 export const WORKFLOW = '.github/workflows/godwit.yml';
 
 /** Where a feature's files are. */
 export function paths(id) {
   const dir = `${FEATURES}/${id}`;
-  return { dir, spec: `${dir}/spec.md`, intent: `${dir}/intent.md`, lock: `${dir}/lock.json`, decisions: `${dir}/decisions.md`, evidence: `${dir}/evidence` };
+  return { dir, spec: `${dir}/spec.md`, review: `${dir}/review.md`, lock: `${dir}/lock.json`, decisions: `${dir}/decisions.md`, evidence: `${dir}/evidence` };
 }
 
 export const branchOf = (id) => `feature/${id}`;
 
-/** Files of the feature that are not code: a change to them leaves what was found on the code valid. */
-export const isNote = (id) => (path) => path === paths(id).decisions || path.startsWith(`${paths(id).evidence}/`);
+/** Files that are not code: a change to them leaves what was found on the feature's code valid. */
+export const isNote = (id) => (path) => path === INTENT || path === paths(id).decisions || path.startsWith(`${paths(id).evidence}/`);
 
 /**
  * The repository `cwd` is in, or the only one set up for godwit right below it: a Project's thread starts one level

@@ -1,31 +1,36 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { EXIT, GodwitError, bullets, sha256, short } from './core.js';
-import { FINDINGS, parseIntent } from './docs.js';
-import { readAt } from './git.js';
-import { draftSpec, paths } from './project.js';
+import { EXIT, GodwitError, bullets, fit, sha256, short } from './core.js';
+import { FINDINGS, parseIntent, parseReview, scopeOf } from './docs.js';
+import { filesAt, forkPoint, readAllAt, readAt } from './git.js';
+import { FEATURES, INTENT, REVIEW, draftSpec, paths } from './project.js';
 
 /**
- * intent.md keeps what the human said and what an independent reviewer made of it, so that a spec is held against the
- * request before it is locked. The reviewer writes down what it expects from the human's words alone, then compares that
- * with the draft. A finding stays in the file until words of the human settle it; no other review takes it away.
+ * docs/features/intent.md keeps everything the human said, in one place and word for word; the plan and every spec follow
+ * from it. An independent reviewer reads it in two passes, and only `godwit review` writes what it finds:
+ *   docs/features/review.md        what it expects from the words alone, and what later words leave out
+ *   docs/features/<id>/review.md   which words and expectations each AC of a feature follows from, and the questions left
+ * A feature that is changed on its own branch (godwit change) adds sources called S-<id>-<n>. What is expected from those is
+ * in its own review.md, so that two such branches do not number the same thing twice.
  *
- * Where it stands (`state`):
+ * Where a feature's draft stands (`state`):
  *   missing    there is no intent.md
- *   unusable   it breaks its format, lost approved words, or what the review wrote was edited
- *   open       a finding waits for the human
- *   unread     the human's words have not been reviewed as they are now
- *   uncompared the draft, as it is now, was not compared with them
- *   reviewed   the spec may be locked
+ *   unusable   a file breaks its format, lost words that were approved or read, or a review was edited
+ *   open       a finding waits for the human; only their words settle it, no other review takes it away
+ *   unread     some of the human's words have not been read by the reviewer
+ *   uncompared the draft, or the words it follows from, changed since the reviewer compared them
+ *   reviewed   nothing is open
  */
 
 const plain = (text) => text.replace(/\s+/g, ' ').trim();
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
 const hash = (value) => short(sha256(JSON.stringify(value)));
-const sealOf = ({ findings, expected, criteria, leftOut }, { sources, draft }) => hash([findings, expected, criteria, leftOut, sources, draft]);
+const sealOf = ({ findings, expected, leftOut, criteria }, { read, sources, draft, basis }) => hash([findings, expected, leftOut, criteria, read, sources, draft, basis]);
+/** Where the review of a scope is: a feature's id, or null for the words the whole plan follows from. */
+const reviewPath = (scope) => (scope ? paths(scope).review : REVIEW);
 
-/** What a review of the draft is for: the spec and the AC tests, by the hashes a lock has of them. */
-export const draftHash = (id, files) => hash(Object.entries(files).filter(([path]) => path !== paths(id).intent).sort(([a], [b]) => (a < b ? -1 : 1)));
+/** What a comparison of the draft is for: the spec and the AC tests, by the hashes a lock has of them. */
+const draftHash = (id, files) => hash(Object.entries(files).filter(([path]) => path !== paths(id).review).sort(([a], [b]) => (a < b ? -1 : 1)));
 
 /** The spec and its AC tests in the working tree, as { path: sha256 }; a file that is not there has null. */
 export function draftFiles(project, id, spec = draftSpec(project, id)) {
@@ -33,49 +38,102 @@ export function draftFiles(project, id, spec = draftSpec(project, id)) {
   return Object.fromEntries(files.map((p) => [p, existsSync(join(project.root, p)) ? sha256(readFileSync(join(project.root, p), 'utf8')) : null]));
 }
 
-const draftText = (project, id) => {
-  const file = join(project.root, paths(id).intent);
-  return existsSync(file) ? readFileSync(file, 'utf8') : null;
-};
+/**
+ * The human's words and every review of them, in a commit or, without `ref`, in the working tree:
+ * { missing, errors, sources, reviews: Map by scope }.
+ */
+export function wordsAt(project, ref) {
+  const { root, baseRef } = project;
+  const texts = ref
+    ? (files) => readAllAt(root, ref, files)
+    : (files) => files.map((p) => (existsSync(join(root, p)) ? readFileSync(join(root, p), 'utf8') : null));
+  const scopes = ref
+    ? filesAt(root, ref, FEATURES).map((p) => p.slice(FEATURES.length + 1).split('/')).filter((p) => p.length === 2 && p[1] === 'review.md').map(([id]) => id)
+    : existsSync(join(root, FEATURES)) ? readdirSync(join(root, FEATURES)).filter((id) => existsSync(join(root, paths(id).review))) : [];
+  const [text, ...rest] = texts([INTENT, REVIEW, ...scopes.map((id) => paths(id).review)]);
+  if (text === null) return { missing: true, errors: [], sources: [], reviews: new Map() };
 
-/** Where an intent.md stands for a draft: { state, reasons, intent }. */
-function standing(project, id, text, draft) {
-  const file = paths(id).intent;
-  if (text === null) return { state: 'missing', reasons: [`${file} does not exist; godwit card intent shows its form`] };
-  const intent = parseIntent(text);
-  if (intent.errors.length) return { state: 'unusable', reasons: intent.errors.map((e) => `${file}: ${e}`) };
-  const { review, sources, findings } = intent;
-  const approved = readAt(project.root, project.baseRef, file);
-  const lost = (approved === null ? [] : parseIntent(approved).sources ?? [])
-    .filter((old) => JSON.stringify(old) !== JSON.stringify(sources.find((s) => s.id === old.id)));
-  if (lost.length) return { state: 'unusable', reasons: lost.map((s) => `${file}: ${s.id} is approved and was changed or removed; add a source of its own for what the human says now`) };
-  const reviewed = [findings, intent.expected, intent.criteria, intent.leftOut].some((part) => part.length);
-  if (review ? review.seal !== sealOf(intent, review) : reviewed) {
-    return { state: 'unusable', reasons: [`${file}: what the review wrote was edited. Put it back; only godwit review writes below Sources`] };
+  const { errors: wrong, sources = [] } = parseIntent(text);
+  const errors = wrong.map((e) => `${INTENT}: ${e}`);
+  const reviews = new Map();
+  [null, ...scopes].forEach((scope, i) => {
+    if (rest[i] === null) return;
+    const review = parseReview(rest[i]);
+    const at = reviewPath(scope);
+    if (review.errors.length) errors.push(...review.errors.map((e) => `${at}: ${e}`));
+    else if (review.seal !== sealOf(review, review)) errors.push(`${at} was edited. Put it back; only godwit review writes it`);
+    else if (!wrong.length && review.read.length && review.sources !== readHash(sources, review.read)) errors.push(`${INTENT}: words that were read were changed or removed (${review.read.join(', ')}). Put them back, and add a source for what the human says now`);
+    reviews.set(scope, { findings: [], expected: [], leftOut: [], criteria: [], read: [], ...review });
+  });
+  // a branch does not have yet what was approved since it left the base
+  const approved = readAt(root, forkPoint(root, baseRef, ref ?? 'HEAD'), INTENT);
+  if (!wrong.length && approved !== null) {
+    errors.push(...lostFrom(sourcesOf(approved), sources).map((id) => `${INTENT}: ${id} is approved and was changed or removed. Put it back, and add a source for what the human says now`));
   }
-  const open = openFindings(intent);
-  if (open.length) return { state: 'open', reasons: open.map((f) => `${f.id} (${f.kind}): ${f.question}`), intent };
-  if (review?.sources !== hash(sources)) return { state: 'unread', reasons: [`${file}: the human's words were not reviewed as they are now`], intent };
-  if (review.draft !== draft) return { state: 'uncompared', reasons: [`${file}: the spec and its tests were not compared with the human's words as they are now`], intent };
-  return { state: 'reviewed', reasons: [], intent };
+  const findings = [...reviews.values()].flatMap((r) => r.findings.map((f) => f.id));
+  if (!errors.length) errors.push(...sources.flatMap((s) => s.settles.filter((f) => !findings.includes(f)).map((f) => `${INTENT}: ${s.id} settles ${f}, and there is no such finding`)));
+  return { missing: false, errors, sources, reviews };
 }
 
-const openFindings = ({ findings, sources }) => findings.filter((f) => !sources.some((s) => s.settles.includes(f.id)));
+export const sourcesOf = (text) => (text === null ? [] : parseIntent(text).sources ?? []);
+const readHash = (sources, ids) => hash(ids.map((id) => sources.find((s) => s.id === id) ?? null));
+/** The ids of the sources in `before` that are not the same in `after`. */
+const lostFrom = (before, after) => before.filter((old) => JSON.stringify(old) !== JSON.stringify(after.find((s) => s.id === old.id))).map((s) => s.id);
 
-/** Where the intent of the draft in the working tree stands. */
-export const draftIntent = (project, id) => standing(project, id, draftText(project, id), draftHash(id, draftFiles(project, id)));
+const expectedIn = ({ reviews }) => [...reviews.values()].flatMap((r) => r.expected);
+const leftOutIn = ({ reviews }) => new Map([...reviews.values()].flatMap((r) => r.leftOut.map((l) => [l.expected, l])));
+const settlersOf = ({ sources }, finding) => sources.filter((s) => s.settles.includes(finding));
+const unreadOf = ({ sources, reviews }, scope) => sources.filter((s) => scopeOf(s.id) === scope && !reviews.get(scope)?.read.includes(s.id));
+
+/** What the comparison of a draft rests on. Words on anything else do not make it stale. */
+function basisOf(words, { criteria, findings }) {
+  const [from, covers] = ['from', 'covers'].map((k) => [...new Set(criteria.flatMap((c) => c[k]))].sort());
+  const gone = leftOutIn(words);
+  return hash([
+    from.map((id) => words.sources.find((s) => s.id === id) ?? null),
+    covers.map((id) => [expectedIn(words).find((e) => e.id === id) ?? null, gone.get(id) ?? null]),
+    findings.map((f) => settlersOf(words, f.id)),
+  ]);
+}
 
 /**
- * Why a spec may not be approved by what is known of its intent; empty when it may.
- * @param {string | null} text intent.md
- * @param {Record<string, string>} files the locked files with their hashes
+ * Where a feature stands, or with no id the words of the whole plan: { state, reasons }.
+ * @param {Record<string, string>} [files] the spec and its tests, with their hashes
  */
-export function intentProblems(project, id, text, files, spec) {
-  const { state, reasons, intent } = standing(project, id, text, draftHash(id, files));
-  if (state !== 'reviewed') return [...reasons, ...(stepFor(id, state) ?? [])];
-  const known = intent.sources.map((s) => s.id);
+export function standing(words, id, files) {
+  if (words.missing) return { state: 'missing', reasons: [`${INTENT} does not exist; godwit card intent shows its form`] };
+  if (words.errors.length) return { state: 'unusable', reasons: words.errors };
+  const review = words.reviews.get(id);
+  const open = (review?.findings ?? []).filter((f) => !settlersOf(words, f.id).length);
+  if (open.length) return { state: 'open', reasons: open.map((f) => `${f.id} (${f.kind}): ${f.question}`) };
+  const unread = [null, ...(id ? [id] : [])].flatMap((scope) => unreadOf(words, scope));
+  if (unread.length) return { state: 'unread', reasons: [`${INTENT}: the reviewer has not read ${unread.map((s) => s.id).join(', ')}`] };
+  if (id && !review?.draft) return { state: 'uncompared', reasons: [`${id}: the spec and its tests were not compared with the human's words`] };
+  if (id && (review.draft !== draftHash(id, files) || review.basis !== basisOf(words, review))) {
+    return { state: 'uncompared', reasons: [`${id}: its spec, its tests or the words they follow from changed since they were compared`] };
+  }
+  return { state: 'reviewed', reasons: [] };
+}
+
+/** Where the draft in the working tree stands. */
+export const draftStanding = (project, id, words = wordsAt(project)) => standing(words, id, id && !words.missing ? draftFiles(project, id) : {});
+
+/** What the human asked for that none of these features does: an AC has to cover it, or words of the human leave it out. */
+export function uncovered(words, ids) {
+  if (words.missing || words.errors.length) return [];
+  const covered = new Set(ids.flatMap((id) => words.reviews.get(id)?.criteria ?? []).flatMap((c) => c.covers));
+  const gone = leftOutIn(words);
+  return expectedIn(words).filter((e) => !covered.has(e.id) && !gone.has(e.id))
+    .map((e) => `no feature covers ${e.id} (${e.title}): give it an AC and start the reviewer for that feature, or ask the human whether to leave it out`);
+}
+
+/** Why a spec may not be approved by what is known of the words it follows from; empty when it may. */
+export function unsettled(words, id, files, spec) {
+  const { state, reasons } = standing(words, id, files);
+  if (state !== 'reviewed') return [...reasons, ...stepFor(id, state)];
+  const known = words.sources.map((s) => s.id);
   return assumptionsOf(spec)
-    .filter((a) => !(a.match(/\bS-\d+\b/g) ?? []).some((s) => known.includes(s)))
+    .filter((a) => !(a.match(/\bS-(?:[a-z0-9-]+-)?\d+\b/g) ?? []).some((s) => known.includes(s)))
     .map((a) => `${paths(id).spec}: the assumption "${a}" does not name the source that settles it, as in (S-02)`);
 }
 
@@ -84,60 +142,112 @@ function assumptionsOf({ assumptions }) {
   return assumptions.split(/\n(?=[-*] )|\n\s*\n/).map((a) => plain(a.replace(/^[-*] /, ''))).filter((a) => a && !/^none\.?$/i.test(a));
 }
 
-/** What to do about a state, for whoever drafts the spec. */
+/** What to do about a state, for whoever drafts the plan. */
 export function stepFor(id, state) {
-  const review = `Start the godwit:reviewer agent with this prompt and nothing else: ${id}`;
+  const review = `Start the godwit:reviewer agent with this prompt and nothing else: ${id ?? '--intent'}`;
   return {
-    missing: ['Write down what the human said, word for word.'],
-    open: [`Ask the human. Add the answer to Sources in ${paths(id).intent}, word for word, with **Settles:** and the finding's id. Change the draft to match, then start the reviewer again.`],
+    missing: [`Write down in ${INTENT} what the human said, word for word.`],
+    open: [`Ask the human. Add the answer to ${INTENT}, word for word, with **Settles:** and the finding's id. Change the draft to match, then start the reviewer again.`],
     unread: [review],
     uncompared: [review],
-  }[state];
+  }[state] ?? [];
 }
 
-/** The human's new words in a draft that changes an approved spec. */
-export function newWords(project, id) {
-  const [now, approved] = [draftText(project, id), readAt(project.root, project.baseRef, paths(id).intent)].map((t) => (t === null ? [] : parseIntent(t).sources ?? []));
-  return now.filter((s) => !approved.some((old) => old.id === s.id)).map((s) => plain(s.words));
+/* A change on a feature's branch */
+
+/** The id for the next words of the human in a change of a feature. */
+export const nextSource = ({ sources }, id) => number('S', id, sources);
+
+/** Whether the human's words in a change of a feature are in intent.md, as new words of that change. */
+export function hasAsked(project, id, asked) {
+  const old = sourcesOf(readAt(project.root, project.baseRef, INTENT)).map((s) => s.id);
+  return wordsAt(project).sources.some((s) => scopeOf(s.id) === id && !old.includes(s.id) && plain(s.words).includes(asked));
 }
+
+/** Whether a branch did no more to intent.md than to add the words of its own change, as they were read. */
+export function onlyAdds(project, point, ref, id) {
+  const [before, after] = [point, ref].map((at) => sourcesOf(readAt(project.root, at, INTENT)));
+  const read = parseReview(readAt(project.root, ref, paths(id).review) ?? '').read ?? [];
+  return !lostFrom(before, after).length
+    && after.every((s) => before.some((old) => old.id === s.id) || (scopeOf(s.id) === id && read.includes(s.id)))
+    && read.every((s) => after.some((now) => now.id === s))
+    && wordsAt(project, ref).errors.length === 0;
+}
+
+/** intent.md with the sources of another version that it lacks, of one feature's changes when `id` is given. */
+export function withSources(text, other, id) {
+  const entries = (t) => t.split(/^(?=### `S-)/m).slice(1).map((entry) => [entry.match(/`(S-[^`]+)`/)[1], entry.trim()]);
+  const known = entries(text).map(([source]) => source);
+  const missing = entries(other).filter(([source]) => !known.includes(source) && (!id || scopeOf(source) === id));
+  return `${[text.trimEnd(), ...missing.map(([, entry]) => entry)].join('\n\n')}\n`;
+}
+
+/* The reviewer */
 
 const quote = (text) => text.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
 
-/** What the reviewer starts from. First the human's words alone; the draft only once it has recorded what it expects. */
-export function reviewerBrief(project, id, { state, intent }) {
-  const answered = (s) => s.settles.map((f) => `It answers: ${intent.findings.find((x) => x.id === f).question}\n\n`).join('');
-  const sources = intent.sources.map((s) => `### ${s.id} ${s.title}\n\nFrom ${s.from}\n\n${answered(s)}${quote(s.words)}`).join('\n\n');
+/** What the reviewer starts from. First the human's words alone; a draft only once it has recorded what it expects. */
+export function reviewerBrief(project, id, { state }) {
+  const words = wordsAt(project);
+  const findings = [...words.reviews.values()].flatMap((r) => r.findings);
+  const show = (list) => list.map((s) => [
+    `### ${s.id} ${s.title}`, `From ${s.from}`, ...s.settles.map((f) => `It answers: ${findings.find((x) => x.id === f).question}`), quote(s.words),
+  ].join('\n\n')).join('\n\n');
+  const gone = leftOutIn(words);
+  const expected = expectedIn(words).filter((e) => !gone.has(e.id));
+  const line = (e) => `- ${e.id} ${e.title} (${e.from.join(', ')}). Examples: ${e.examples}`;
   if (state === 'unread') {
-    return [
-      `# Review the intent of ${id}: first pass`,
-      'There is a draft, and you do not get to see it yet. Record what you expect from these words alone.',
-      `## What the human said\n\n${sources}`,
-    ].join('\n\n');
+    const fresh = unreadOf(words, unreadScope(words, id));
+    const earlier = words.sources.filter((s) => !fresh.includes(s));
+    return fit([
+      '# First pass: what the human said',
+      'Record what you expect from these words. Whatever plan or draft there is, you do not get to see it yet.',
+      `## New words\n\n${show(fresh)}`,
+      ...(earlier.length ? [
+        { title: '## Said before', text: show(earlier), command: `read ${INTENT}` },
+        { title: '## Expected so far', text: expected.map(line).join('\n') || 'Nothing.', command: `read ${REVIEW}` },
+      ] : []),
+    ]);
   }
   const spec = draftSpec(project, id);
-  const { spec: specPath } = paths(id);
   const tests = [...new Set(spec.acs.flatMap((ac) => ac.tests))];
-  return [
-    `# Review the intent of ${id}: second pass`,
-    `## What the human said\n\n${sources}`,
-    `## What you expect\n\n${intent.expected.map((e) => `- ${e.id} ${e.title} (${e.from.join(', ')}). Examples: ${e.examples}`).join('\n')}`,
-    `## The draft\n\nRead all of it: ${[specPath, ...tests].join(', ')}.\n\nIts ACs: ${spec.acs.map((ac) => ac.id).join(', ')}.`,
-  ].join('\n\n');
+  const ownerOf = (e) => [...words.reviews].find(([scope, r]) => scope && scope !== id && r.criteria.some((c) => c.covers.includes(e.id)))?.[0];
+  const [theirs, open] = [expected.filter(ownerOf), expected.filter((e) => !ownerOf(e))];
+  return fit([
+    `# Second pass: the draft of ${id}`,
+    `## The draft\n\nRead all of it: ${[paths(id).spec, ...tests].join(', ')}.\n\nIts ACs: ${spec.acs.map((ac) => ac.id).join(', ')}.`,
+    `## Expected, and covered by no other feature\n\n${open.map(line).join('\n') || 'None.'}`,
+    { title: '## What the human said', text: show(words.sources), command: `read ${INTENT}` },
+    ...(theirs.length ? [{ title: '## Expected, and covered by another feature', text: theirs.map((e) => `${line(e)} In ${ownerOf(e)}.`).join('\n'), command: `read ${REVIEW}` }] : []),
+  ]);
 }
 
+/** The words of the whole plan come first. */
+const unreadScope = (words, id) => (unreadOf(words, null).length ? null : id);
+
 const SHAPES = {
-  unread: '{"expected":[{"title","from":["S-01"],"examples"}]}',
-  uncompared: '{"criteria":[{"ac","from":["S-01"],"covers":["E-01"],"result"}],"left_out":[{"expected","by":"S-02","why"}],"findings":[{"kind":"gap"|"contradiction"|"assumption","about":["AC-01"],"question"}]}',
+  unread: '{"expected":[{"title","from":["S-01"],"examples"}],"left_out":[{"expected":"E-01","by":"S-02","why"}]}',
+  uncompared: '{"criteria":[{"ac","from":["S-01"],"covers":["E-01"],"result"}],"findings":[{"kind":"gap"|"contradiction"|"assumption","about":["AC-01"],"question"}]}',
 };
 
-const refused = (problems) => new GodwitError(`Nothing recorded:\n${bullets(problems).join('\n')}`);
+const refuseIf = (problems) => {
+  if (problems.length) throw new GodwitError(`Nothing recorded:\n${bullets([...new Set(problems)]).join('\n')}`);
+};
 const isList = (v, holds) => Array.isArray(v) && v.every(holds);
-const number = (prefix, n) => `${prefix}-${String(n).padStart(2, '0')}`;
 const unknown = (ids, known, at) => ids.filter((x) => !known.includes(x)).map((x) => `${at}: there is no ${x}`);
+const twice = (ids) => ids.filter((x, i) => ids.indexOf(x) !== i).map((x) => `${x} is there more than once`);
 
-/** Records one pass of the reviewer in intent.md. Returns where the draft stands then. */
+/** The next id of a kind within its scope: E-04, or E-shipping-1 in a change of shipping. */
+function number(kind, scope, list, more = 0) {
+  const last = Math.max(0, ...list.filter((x) => scopeOf(x.id) === scope).map((x) => Number(x.id.match(/\d+$/)[0])));
+  const n = last + 1 + more;
+  return scope ? `${kind}-${scope}-${n}` : `${kind}-${String(n).padStart(2, '0')}`;
+}
+
+/** Records one pass of the reviewer. Returns where the draft, or without an id the words, stand then. */
 export function recordReview(project, id, input) {
-  const { state, reasons, intent } = draftIntent(project, id);
+  const words = wordsAt(project);
+  const { state, reasons } = draftStanding(project, id, words);
   if (!SHAPES[state]) throw new GodwitError(`Nothing recorded: there is nothing to review now.\n${bullets(reasons).join('\n')}`, state === 'open' ? EXIT.HUMAN : EXIT.AGENT);
   let answer;
   try {
@@ -145,75 +255,84 @@ export function recordReview(project, id, input) {
   } catch (e) {
     throw new GodwitError(`Nothing recorded: the review is not JSON (${e.message}).`);
   }
-  const draft = state === 'unread' ? null : draftHash(id, draftFiles(project, id));
-  const next = state === 'unread' ? expectedFrom(intent, answer) : comparedFrom(project, id, intent, answer);
-  const review = { sources: hash(intent.sources), draft };
-  write(project, id, next, review);
-  return draftIntent(project, id);
+  if (state === 'unread') recordExpected(project, words, unreadScope(words, id), answer);
+  else recordComparison(project, words, id, answer);
+  return draftStanding(project, id);
 }
 
-/** The first pass: earlier expectations give way, findings stay. */
-function expectedFrom(intent, answer) {
-  const known = intent.sources.map((s) => s.id);
-  const { expected } = answer ?? {};
-  if (!isList(expected, (e) => isText(e?.title) && isList(e.from, isText) && e.from.length && isText(e.examples)) || !expected.length) throw refused([`give ${SHAPES.unread}`]);
-  const problems = expected.flatMap((e) => unknown(e.from, known, `"${e.title}"`));
-  if (problems.length) throw refused(problems);
-  const list = expected.map((e, i) => ({ id: number('E', i + 1), title: plain(e.title), from: [...new Set(e.from)], examples: plain(e.examples) }));
-  return { ...intent, expected: list, criteria: [], leftOut: [] };
+/** The first pass adds to what is expected; what was expected before stays, or words of the human leave it out. */
+function recordExpected(project, words, scope, answer) {
+  const { expected, left_out: leftOut = [] } = answer ?? {};
+  const ok = isList(expected, (e) => isText(e?.title) && isList(e.from, isText) && e.from.length && isText(e.examples))
+    && isList(leftOut, (l) => isText(l?.expected) && isText(l.by) && isText(l.why));
+  if (!ok) refuseIf([`give ${SHAPES.unread}`]);
+  const sources = words.sources.map((s) => s.id);
+  const fresh = unreadOf(words, scope);
+  const used = [...expected.flatMap((e) => e.from), ...leftOut.map((l) => l.by)];
+  const gone = leftOutIn(words);
+  refuseIf([
+    ...expected.flatMap((e) => unknown(e.from, sources, `"${e.title}"`)),
+    ...leftOut.flatMap((l) => [...unknown([l.expected], expectedIn(words).map((e) => e.id), 'left_out'), ...unknown([l.by], sources, l.expected)]),
+    ...leftOut.filter((l) => gone.has(l.expected)).map((l) => `${l.expected} is left out already, by ${gone.get(l.expected).by}`),
+    ...twice(leftOut.map((l) => l.expected)),
+    ...fresh.filter((s) => !used.includes(s.id) && !s.settles.length).map((s) => `nothing is expected from ${s.id}: say what it asks for, or what it leaves out`),
+  ]);
+  const before = words.reviews.get(scope) ?? {};
+  const read = [...(before.read ?? []), ...fresh.map((s) => s.id)];
+  write(project, scope, {
+    ...before,
+    expected: [...(before.expected ?? []), ...expected.map((e, i) => ({ id: number('E', scope, before.expected ?? [], i), title: plain(e.title), from: [...new Set(e.from)], examples: plain(e.examples) }))],
+    leftOut: [...(before.leftOut ?? []), ...leftOut.map((l) => ({ expected: l.expected, by: l.by, why: plain(l.why) }))],
+    read,
+    sources: readHash(words.sources, read),
+  });
 }
 
-/** The second pass: every AC has its source and every expectation its AC, or a finding says why not. */
-function comparedFrom(project, id, intent, answer) {
-  const { criteria, left_out: leftOut = [], findings = [] } = answer ?? {};
+/** The second pass: every AC follows from words of the human, or a finding says that it does not. Findings stay. */
+function recordComparison(project, words, id, answer) {
+  const { criteria, findings = [] } = answer ?? {};
   const ok = isList(criteria, (c) => isText(c?.ac) && isList(c.from, isText) && c.from.length && isList(c.covers ?? [], isText) && isText(c.result))
-    && isList(leftOut, (l) => isText(l?.expected) && isText(l.by) && isText(l.why))
     && isList(findings, (f) => FINDINGS.includes(f?.kind) && isList(f.about ?? [], isText) && isText(f.question));
-  if (!ok) throw refused([`give ${SHAPES.uncompared}`]);
+  if (!ok) refuseIf([`give ${SHAPES.uncompared}`]);
   const acs = draftSpec(project, id).acs.map((ac) => ac.id);
-  const sources = intent.sources.map((s) => s.id);
-  const expected = intent.expected.map((e) => e.id);
+  const sources = words.sources.map((s) => s.id);
+  const expected = expectedIn(words).map((e) => e.id);
+  const gone = leftOutIn(words);
   const about = findings.flatMap((f) => f.about ?? []);
   const mapped = criteria.map((c) => c.ac);
-  const covered = [...criteria.flatMap((c) => c.covers ?? []), ...leftOut.map((l) => l.expected)];
-  const twice = [...mapped, ...leftOut.map((l) => l.expected)].filter((x, i, all) => all.indexOf(x) !== i);
-  const problems = [
-    ...[...new Set(twice)].map((x) => `${x} is there more than once`),
+  refuseIf([
+    ...twice(mapped),
     ...criteria.flatMap((c) => [...unknown([c.ac], acs, 'criteria'), ...unknown(c.from, sources, c.ac), ...unknown(c.covers ?? [], expected, c.ac)]),
-    ...leftOut.flatMap((l) => [...unknown([l.expected], expected, 'left_out'), ...unknown([l.by], sources, l.expected)]),
+    ...criteria.flatMap((c) => (c.covers ?? []).filter((e) => gone.has(e)).map((e) => `${c.ac} covers ${e}, which ${gone.get(e).by} leaves out: raise a finding, or name what it covers now`)),
     ...unknown(about, [...acs, ...sources, ...expected], 'findings'),
     ...acs.filter((ac) => !mapped.includes(ac) && !about.includes(ac)).map((ac) => `${ac} has no source: name the words it follows from in criteria, or raise a finding about it`),
-    ...expected.filter((e) => !covered.includes(e) && !about.includes(e)).map((e) => `${e} is covered by no AC: name the AC, the words that leave it out, or raise a finding about it`),
-  ];
-  if (problems.length) throw refused([...new Set(problems)]);
-  // the ids of expectations are given anew in each review, so a finding that stays does not name them
-  const raised = findings.map((f, i) => ({
-    id: number('F', intent.findings.length + i + 1), kind: f.kind, about: [...new Set(f.about ?? [])].filter((x) => !expected.includes(x)), question: plain(f.question),
-  }));
-  return {
-    ...intent,
-    findings: [...intent.findings, ...raised],
+  ]);
+  const before = words.reviews.get(id) ?? {};
+  const old = before.findings ?? [];
+  const next = {
+    ...before,
+    findings: [...old, ...findings.map((f, i) => ({ id: number('F', id, old, i), kind: f.kind, about: [...new Set(f.about ?? [])], question: plain(f.question) }))],
     criteria: criteria.map((c) => ({ ac: c.ac, from: [...new Set(c.from)], covers: [...new Set(c.covers ?? [])], result: plain(c.result) })),
-    leftOut: leftOut.map((l) => ({ expected: l.expected, by: l.by, why: plain(l.why) })),
+    draft: draftHash(id, draftFiles(project, id)),
   };
+  write(project, id, { ...next, basis: basisOf(words, next) });
 }
 
-/** Writes what the review found below Sources, and leaves the human's words as they are in the file. */
-function write(project, id, next, review) {
+function write(project, scope, { findings = [], expected = [], leftOut = [], criteria = [], read = [], sources = null, draft = null, basis = null }) {
   const ticks = (list) => list.map((x) => `\`${x}\``).join(', ');
   const entry = (heading, fields) => [`### ${heading}`, fields.filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}`).join('\n')].join('\n\n');
   const part = (title, entries) => (entries.length ? [`## ${title}`, ...entries] : []);
   const render = (seal) => `${[
-    draftText(project, id).split(/^## (?!Sources\s*$)/m)[0].trimEnd(),
-    ...part('Findings', next.findings.map((f) => entry(`\`${f.id}\``, [['Kind', `\`${f.kind}\``], ['About', ticks(f.about)], ['Question', f.question]]))),
-    ...part('Expected behaviour', next.expected.map((e) => entry(`\`${e.id}\` ${e.title}`, [['From', ticks(e.from)], ['Examples', e.examples]]))),
-    ...part('Where the criteria come from', next.criteria.map((c) => entry(`\`${c.ac}\``, [['From', ticks(c.from)], ['Covers', ticks(c.covers)], ['Result', c.result]]))),
-    ...part('Left out', next.leftOut.map((l) => entry(`\`${l.expected}\``, [['By', ticks([l.by])], ['Why', l.why]]))),
-    '## Review',
-    [['Sources', review.sources], ['Draft', review.draft], ['Seal', seal]].filter(([, v]) => v).map(([k, v]) => `- **${k}:** \`${v}\``).join('\n'),
+    `# ${scope ? `Review of ${scope}` : 'Review of the intent'}`,
+    ...part('Findings', findings.map((f) => entry(`\`${f.id}\``, [['Kind', `\`${f.kind}\``], ['About', ticks(f.about)], ['Question', f.question]]))),
+    ...part('Expected behaviour', expected.map((e) => entry(`\`${e.id}\` ${e.title}`, [['From', ticks(e.from)], ['Examples', e.examples]]))),
+    ...part('Left out', leftOut.map((l) => entry(`\`${l.expected}\``, [['By', ticks([l.by])], ['Why', l.why]]))),
+    ...part('Where the criteria come from', criteria.map((c) => entry(`\`${c.ac}\``, [['From', ticks(c.from)], ['Covers', ticks(c.covers)], ['Result', c.result]]))),
+    '## Record',
+    [['Read', ticks(read)], ['Sources', sources && ticks([sources])], ['Draft', draft && ticks([draft])], ['Basis', basis && ticks([basis])], ['Seal', ticks([seal])]].filter(([, v]) => v).map(([k, v]) => `- **${k}:** ${v}`).join('\n'),
   ].join('\n\n')}\n`;
   // sealed as it reads back, since Markdown can read a text in another way than it was given
-  const back = parseIntent(render('none'));
-  if (back.errors.length) throw refused(back.errors);
-  writeFileSync(join(project.root, paths(id).intent), render(sealOf(back, review)));
+  const back = parseReview(render('none'));
+  refuseIf(back.errors);
+  writeFileSync(join(project.root, reviewPath(scope)), render(sealOf(back, back)));
 }
