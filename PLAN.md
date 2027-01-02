@@ -23,8 +23,9 @@ for the projects that use it.
   decisions that still need a person.
 - Resume after compaction, a lost VM or a usage limit with the same authority, budget and last pushed work.
 - Work the same way locally and in Claude Code cloud sessions. Support backend and web UI projects.
-- Let people decide product behaviour and exceptions up front. Once authorized, move from one verified feature
-  to the next without a review on every implementation. Require independent QA before automatic merging.
+- Decide product behaviour, verification rules and authority up front. After one authorized graph start,
+  build, verify, repair, merge and advance through the final phase regression with no manual verification,
+  approval between phases or operator restarts. Require independent QA before automatic merging.
 - Spend tokens on judgment. Reuse what code or an earlier round has settled.
 
 ## Decisions
@@ -42,6 +43,7 @@ for the projects that use it.
 | A fix restores approved behaviour. A change revises it. Fixes for human-reported faults and all spec changes require a human merge. | human |
 | Merge policy defaults to manual. A separate deterministic process may merge explicitly authorized implementations after an observation period. Agents never merge. | human |
 | Verify the original intent independently before locking ACs. Every unresolved finding stops the affected delivery. | human |
+| Select verification by impact, reuse valid evidence and run full regression at every phase boundary. Uncertainty triggers more automated verification. | human |
 | Run external QA through a replaceable provider. Start with TestSprite. Require successful evidence before automatic merge. | human |
 | Automatic production deployment needs its own release policy, health checks and rollback. | human |
 | Start with one worker. One driver fills up to `--concurrency` worker slots as features become eligible. Serialize merges against the latest base. | human |
@@ -107,18 +109,36 @@ Write the graph and all proposed specs, AC tests and stand-ins. The CLI writes t
 A first planning pull request can contain twenty specs and one graph. Its description indexes the specs by
 phase, calls out common contracts and human checks, and lists every request for automatic merge authority.
 
-The planning skill decides each merge policy and writes its reason: `auto`, unless the feature decides who gets in,
-moves money, can lose data for good, acts outside the product, has an AC for a person or holds the product's central
-rule. The pull request shows where an unattended run will stop and what waits there, computed from the graph. The
-human reviews this and asks for changes.
+The planning skill proposes a merge policy and explains which [automated checks](#verification-by-impact)
+the change needs. Access, payments, irreversible operations, external effects and core business rules require
+stronger scenarios and isolated fixtures. They can qualify for explicit `auto` authorization after those
+checks are proven. The human approves the scope, policy and exceptions in planning.
 
-Keep that pull request open through refinement. The reviewer checks for contradictions across the product.
+Keep the planning pull request open through refinement. The reviewer checks for contradictions across the product.
 The human can answer questions, split a feature or change a contract over several days. Revise the graph and
 affected specs on the same branch, rerun the affected trials and review the result together.
 The human sees what changed since the last review. The planning pull request contains no feature implementation.
 
 `/godwit:spec <id>` can still refine one feature or phase. It uses the same planning pull request and validation
 rules. The human can approve a small plan without writing a roadmap for the rest of the product.
+
+### Readiness for autonomous execution
+
+Before approving an unattended graph, simulate the entire scope, including shared work, follow-ups and phase
+boundaries. Require explicit `auto` on every delivery, project enablement, enforceable repository rules,
+machine-checkable ACs, approved designs where applicable, provider access, fixtures, recovery limits and
+enough verification budget for the full fallback. Exercise the checks in the target environment. Surface
+mandatory human reviews or missing permissions before launch. Never grant authority to satisfy preflight.
+
+Resolve product choices during planning. Turn visual expectations into measurable rules, subjective examples
+into approved outcomes and external interactions into testable sandbox scenarios. If an obligation still
+requires a person, identify it as incompatible with unattended completion. Explicitly manual work remains
+available in mixed runs. The default manual policy protects unapproved work. Neither a test failure nor
+a missing result may switch an authorized delivery to manual verification.
+
+A new human report, a change of intent or a policy revision remains subject to the separate approval rules
+for [maintenance](#maintenance). A defect discovered by automated verification stays inside the authorized
+repair loop, including after a phase merge. Production rollout has its own [release policy](#production-release).
 
 ### Extending a shipped product
 
@@ -253,8 +273,8 @@ request.
   exclusion. A missing requirement can escape both tests and evaluation. Surface gaps for the human to settle
   before approval, including cases the human explicitly delegates.
 - **Preflight passed in the cloud environment the run will use.** The gates pass on the base, the product
-  starts, the services, secrets and network the selected scope needs are there, and a push works. An AC the cloud
-  cannot check is one for a person.
+  starts, the services, secrets and network the selected scope needs are there, and a push works. Provide an
+  automated check for every AC in an [unattended scope](#readiness-for-autonomous-execution).
 
 Planning CI checks the graph, locks, contracts and test trials. Tests for unbuilt features are expected to fail on
 the current product. They become due as their units are built. The gates and finished features' tests must stay
@@ -430,9 +450,9 @@ One node in that output while the second unit is being built might look like thi
 ```
 
 `can_start` is for new work. An active node resumes at `next_action`. `need_human` means someone must act now.
-A manual feature can build unattended until review. `can_merge` is true only when the automatic merger may act
-now. Inability to read current evidence or checks never grants permission. Include the head and base commits,
-check results, pull request link and merge decision when available.
+Automated recovery keeps `need_human` false. A manual feature can build unattended until review.
+`can_merge` is true only when the automatic merger may act now. Missing evidence or checks never grant
+permission. Include the head and base commits, check results, pull request link and merge decision when available.
 
 | Node state | What follows |
 |---|---|
@@ -442,7 +462,8 @@ check results, pull request link and merge decision when available.
 | `waiting_for_ci` | Wait for the current combination or send a failure back to the builder |
 | `ready_to_merge` | Ask the isolated merger to recheck the authorized pull request |
 | `awaiting_review` | Show the human checks or observation decision and proceed with other eligible work |
-| `blocked` | Record the decision needed and skip this node until the cause changes |
+| `recovering` | Release the worker, record the cause and resume automatically at the next probe or event |
+| `blocked` | Show the exhausted limit or unresolved rule and continue independent work |
 | `merged` | Confirm acceptance on the base and recalculate which nodes can start |
 
 ### Keeping a large graph small
@@ -573,7 +594,7 @@ and contact to merge and for the full MVP regression to pass.
 All three enforce the same explicit and implicit dependencies, checks and merge policy. Show the scope, worker
 limit, approval revision, budget, possible automatic merges and any human gates. Repeat `preflight` in the
 execution environment before building. Check newly needed resources when a node starts.
-A missing resource blocks the affected work.
+Recover missing resources under the [approved limits](#automatic-recovery) while independent work continues.
 
 The human can run and merge authentication alone, then run contact alone or switch to the rest of the phase or
 graph. Stop the previous driver first. Resume existing branches and pull requests, skip accepted work and never
@@ -626,35 +647,44 @@ flowchart TD
     E -->|Whole feature passes| PR["Open or update the pull request"]
     T -->|Defect| F["Reproduce, add a regression and repair"]
     E -->|Defect| F
-    E -->|Unresolved finding| X["Block this delivery and ask for a decision"]
-    PR --> CI["Build and verify the current head and base"]
-    CI -->|Pass| D["Deploy an isolated preview"]
+    E -->|Unresolved product decision| X["Hold affected work and record the cause"]
+    PR --> CI["Resolve impact and run required CI on current head and base"]
+    CI -->|Pass| D["Deploy isolated candidate and verify its identity"]
     CI -->|Product defect| F
-    CI -->|Skipped, neutral or unavailable| X
-    D -->|Unavailable| X
-    D --> U["UI-Verify against approved design when applicable"]
-    D --> Q["External QA with TestSprite"]
-    CI --> G["Regression tests for finished features"]
-    U --> V{"All required evidence current and successful?"}
-    Q --> V
-    G --> V
+    CI -->|Missing result| K["Recover automatically within limits"]
+    D -->|Unavailable| K
+    D --> Q["Check UI evidence and run independent journeys"]
+    Q --> V{"All required evidence current and successful?"}
     V -->|Product defect| F
     F -->|Within budget| B
     F -->|Limit reached| X
-    V -->|Incomplete or disputed| X
+    V -->|Incomplete| K
+    V -->|Stale candidate| CI
+    K -->|Recovered| J["Resume the interrupted check"]
+    J -->|Candidate| CI
+    J -->|Phase| S
+    K -->|Unresolved or exhausted| X
     V -->|Yes| M{"Combined checks and merge policy permit auto?"}
-    M -->|Manual review| W["Await human merge"]
-    M -->|Unresolved combined check| X
+    M -->|Explicit manual policy only| W["Await human merge"]
+    M -->|Integration defect| F
+    M -->|Missing evidence| K
     M -->|Yes| A["Isolated merger rechecks and merges"]
-    A --> C["Confirm merge on remote base"]
+    A -->|Base moved| CI
+    A -->|Authorization withdrawn| X
+    A -->|Merged| C["Confirm merge on remote base"]
     W -->|Merged| C
     C --> N{"Phase complete?"}
     N -->|No| L["Refresh graph and fill free workers"]
-    N -->|Yes| S["Full phase E2E regression on merged base"]
-    S -->|Pass| L
-    S -->|Fail or incomplete| X
-    L -->|Work in scope| B
-    L -->|Scope complete| Z["Report verified results and stop"]
+    N -->|Yes| S["Full regression on merged base including UI and E2E"]
+    S -->|Pass| O{"Another phase in scope?"}
+    O -->|Yes| L
+    O -->|No| Z["Report verified results and stop"]
+    S -->|Product defect| P2["Open a repair delivery and repeat the loop"]
+    P2 --> B
+    S -->|Incomplete| K
+    L -->|Ready work| B
+    L -->|Pending jobs| J2["Resume on the next event"]
+    J2 --> L
     X -->|Independent work remains| L
     W -->|Independent work remains| L
     X -->|No eligible work| Y["Report the blocker and stop"]
@@ -663,8 +693,9 @@ flowchart TD
 The diagram follows one delivery in a web project. Independent deliveries can be at different steps.
 API projects can use an isolated API deployment. Record applicability before the run.
 A missing design or a missing environment cannot silently waive a required check. A local block holds
-only its dependants. Stop with the precise question when no independent work remains. Only graph scope crosses
-a phase boundary, after both acceptance and the full phase regression.
+only its dependants. Run [automatic recovery](#automatic-recovery) before declaring a terminal block.
+Only graph scope crosses a phase boundary, after acceptance and successful full regression. The final phase
+requires that same proof before the graph is complete. A manual merge path applies only in a mixed run.
 
 ### Merge policy
 
@@ -763,8 +794,8 @@ All four forms use the same repair process.
    Otherwise add a focused test in the project's regression suite outside the locked AC test roots. Record the
    failing assertion, feature, unit and relevant AC or rule. Keep the graph, spec, locks and AC tests intact.
 3. Fix the affected code. Run the regression and [verify the delivery](#verifying-a-delivery). Show the failure
-   before and pass after on the pull request. If only a person can reproduce the issue, record manual steps
-   and require that person's check instead of inventing automated evidence.
+   before and pass after on the pull request. If reproduction fails, restore the original environment and
+   try an independent automated probe. Record missing inputs and keep an unverified report open.
 
 A human merges every pull request that carries a fix for a fault a human reported, even on an `auto` node. The
 checks had passed that fault. Persist this requirement for the delivery across pushes and restarts. Show
@@ -853,7 +884,8 @@ login without a unit command. A new visual preference outside the approved desig
    the route, viewport, browser and relevant data. Reproduce the steps and capture a before screenshot.
 2. Add a regression that detects the failure, such as checking that the login button is visible and clickable.
    Apply the fix. A fresh evaluator repeats the interaction at the same viewport and checks affected layouts.
-   Capture an after screenshot. Where the browser cannot reproduce the issue, leave it for human verification.
+   Capture an after screenshot. For a failed reproduction, apply [automatic recovery](#automatic-recovery)
+   to the preview and fixtures. Never use screenshot sign-off to replace a missing check.
 3. Update the pull request with the expected and observed behaviour, unit, steps, browser, viewport, before and
    after images tied to their commits, regression result and evaluator verdict. Link the refreshed preview for
    the new head when available. Keep screenshots in review artifacts and use test data.
@@ -867,6 +899,7 @@ login without a unit command. A new visual preference outside the approved desig
 | Agents | Spec reviewer, builder and evaluator. Each reads only the material needed for its task. |
 | Hooks | Refuse unauthorized edits, agent merges and premature stops |
 | CI | Enforce approvals and test the proposed combination. Run ordinary checks without agents. |
+| Recovery scheduler | Persist wake-ups outside worker VMs and resume authorized runs under the same limits |
 | Verification providers | Run approved suites on isolated deployments and publish evidence from a trusted job. |
 | Merger | Recheck authorization and land only an eligible implementation |
 | Optional clients | A dynamic workflow can dispatch CLI steps. A dashboard can display the runtime graph. |
@@ -910,12 +943,14 @@ asks again after each step, worker completion, block, check result or observed m
    on resume.
 4. Follow the [feature loop](#the-feature-and-its-units) per worker. Track pending CI within its timeout while
    other work proceeds. Fix failures on the same pull request. On success, apply the merge policy.
-5. With no work to dispatch, continue tracking active workers, pending checks and merges. If only a human can
-   advance the run, list the exact blockers and stop. Resume with the same selector after the decision. Only
-   graph scope advances automatically across accepted phases.
+5. With no work to dispatch, track active workers, checks, recovery events and merges. After the last merge
+   of a phase, schedule its [full regression](#full-regression-at-the-phase-boundary), including for a phase
+   run. A single-feature run never expands its scope. On resume, resolve pending phase checks even if no
+   features remain. Only graph scope advances automatically across phases.
 
-Finish when the selected results are ready or accepted and no automatic action remains. Otherwise stop with the
-reason when only a human can advance, the budget runs out or the scope ends. Never wait indefinitely for a review.
+An autonomous graph finishes only after the [final regression](#full-regression-at-the-phase-boundary).
+A mixed run can stop at an explicit handoff. Keep recoverable work scheduled. If no authorized action remains,
+record the exact block, exhausted budget or scope boundary. Never wait indefinitely for a review.
 
 Record the start and stop times in git. Count active time against the approved phase and node limits, including CI
 waits. Count overlapping active time once against the phase and separately for each active node.
@@ -932,8 +967,8 @@ demonstrate it. A small feature can have one unit.
    if any. All units use the feature's branch.
 2. Give each unit its own implementation commit. Commit and push recoverable slices, evidence and later fixes as
    needed. Keep the commits named by evidence. Never rewrite published history to get a tidier commit count.
-3. Run all gates and the AC tests of this unit and every earlier unit. An earlier regression stops this unit.
-   Future units' tests are not due yet.
+3. Run all gates, functional AC tests for this and earlier units and [affected UI checks](#verification-by-impact).
+   An earlier regression stops this unit. Future units' tests are not due yet.
 4. Once tests pass, a fresh evaluator checks the new ACs and any earlier ones the change can affect. Fix failures
    and repeat. Advance only with passing evidence for the completed units. A blocked unit blocks its feature.
 5. After the last unit, verify the whole feature, including behaviour across units. Require current evidence for
@@ -967,7 +1002,7 @@ In four build sessions with acproof the evaluator took 14 to 26% of the tokens. 
   either; it tries what they do not: other inputs, other orders of events, the running product.
 - **It does not judge everything again after a fix.** In `book-room` one AC of 19 failed, and the second round judged all
   19 again for as many tokens as the first. Here, after any change to the code:
-  1. The CLI runs every gate and every AC test due so far on the new commit. That costs no tokens.
+  1. The CLI runs every gate and due functional AC test and checks the affected views on the new commit.
   2. The CLI gives the evaluator the ACs that failed and the diff since its last verdicts.
   3. The evaluator judges those ACs, and any other the diff can touch. For the rest it records that the diff cannot touch
      them, and their verdicts carry over to the new commit, with the commit they were made on.
@@ -986,7 +1021,8 @@ So the evaluator also starts small:
 - **Few tools.** Its agent definition allows only the tools it uses, so the others are not in its context.
 
 An automated regression for a fault the evaluator finds follows the same [test-first repair](#fixing-approved-behaviour)
-as a human report. If only a person can check the result, require manual verification.
+as a human report. For an autonomous delivery, reproduce against approved expectations with automated
+fixtures or an independent probe. A manual pass cannot supply a missing expected outcome.
 
 **Every unresolved finding blocks delivery.** The evaluator reports three kinds of results. Leave personal
 preferences and subjective improvement suggestions out of the evaluation.
@@ -995,7 +1031,7 @@ preferences and subjective improvement suggestions out of the evaluation.
 |---|---|---|
 | `verdicts` | Pass or fail for each AC judged, with the observed and expected behaviour | A failure goes back to the builder for repair |
 | `faults` | A stack or quality violation with the exact rule it breaks | The builder repairs the violation |
-| `blockers` | A suspected spec error, missing business rule or ambiguity, with the input, observation, alternatives and question | Stop immediately for a human decision |
+| `blockers` | A contradiction or missing product rule unresolved by approved sources, with the input and observation | Hold this delivery for a scope or spec decision |
 
 Keep `untouched` for the reasons an earlier verdict still applies. Remove evaluator `notes` entirely from the
 input schema, evidence format, prompts, examples and pull request output. Remove the compatibility code that
@@ -1003,7 +1039,9 @@ converts notes to blockers. Reject obsolete submissions, including `"notes": []`
 silently discard a finding. Before removing the conversion, review outstanding notes on open deliveries and
 record unresolved questions as blockers in fresh evidence. Leave merged history intact.
 
-One blocker is enough to stop the unit,
+Before classifying a discrepancy, retrieve the approved intent, contract and worked examples. Replay it in
+isolation. If the expected outcome is explicit, repair a proven defect or recover a broken check automatically.
+A genuine gap in product intent stays a blocker. One blocker is enough to stop the unit,
 fail CI and put the question first on the blocked pull request, even if all individual ACs pass. Persist it for
 that approval across pushes, reruns and restarts. A human can correct the spec through `/godwit:change` or confirm
 the existing rule through a fresh approval. Require fresh verification and evaluation before proceeding. Preserve
@@ -1023,12 +1061,13 @@ touch one that got through: it leaves it failing and writes in `decisions.md` wh
 contradicts, since its last message is lost with its session. The failure comes back, the feature is `blocked` after about two
 rounds instead of five, and the draft pull request shows the reason. `/godwit:change` with one sentence corrects the test.
 
-A dynamic workflow is optional. It can ask the CLI for eligible work, dispatch the named agent and return the
-result. The same checks, ordering and budgets apply with or without that workflow.
+The recovery scheduler must survive a lost VM. A dynamic workflow for worker dispatch is optional.
+It can ask the CLI for eligible work, dispatch the named agent and return the result. The same checks,
+ordering and budgets apply with or without that workflow.
 
 ### Who may record a verdict
 
-**Open: to be discussed, nothing here is decided.**
+The current observation mode and the target autonomous policy have different trust requirements.
 
 `godwit judge` cannot tell who calls it. Tried with 0.5.2 from a plain shell, without the plugin: verdicts made up for
 three ACs were recorded, `status` said `passed` and `godwit check` passed. The builder and the main session can do the
@@ -1045,8 +1084,10 @@ Today a human merges every pull request, so a false verdict misleads a person bu
 | C. CI starts the evaluator for every round, and only its verdicts count | made-up verdicts | a wait for CI in every round, and a Claude credential in CI |
 | D. The rounds stay as they are; CI starts the evaluator once more on the final commit | made-up verdicts, before the merge | one more evaluation for each pull request, and a Claude credential in CI |
 
-**Proposal:** A now. D before [step 12](#steps), required for nodes with `"merge_policy": "auto"` and optional for the
-rest. B is out.
+Use A only during observation. Before [step 12](#steps), require D for automatic merges. A trusted final
+evaluator checks each AC without a valid independent verdict, including every untested, new, failed or
+affected AC. It may reuse measurements under the [evidence rules](#evidence-reuse). A disagreement triggers
+[automatic diagnosis](#automatic-recovery). A later pass alone cannot erase a recorded blocker.
 
 C and D hold only under these conditions:
 
@@ -1058,12 +1099,8 @@ C and D hold only under these conditions:
   permission to report the result.
 - Text in the code can still try to talk the evaluator round. Its verdict is better evidence, not proof.
 
-To decide:
-
-1. Is A enough for as long as a human merges everything?
-2. Does the evaluator in CI judge every AC again, or only those without a test?
-3. Which credential does CI use, and who pays for the tokens?
-4. When the two evaluators disagree, does the feature go back to the builder as a failed round, or to the human?
+Configure the trusted evaluator identity and spending limit during setup. Test isolation and budget recovery
+before enabling unattended runs.
 
 ## CI and the pull request
 
@@ -1077,7 +1114,8 @@ On the pull request combined with the latest project base, `check` requires all 
 1. The spec and AC tests match their locks or the change shown for human approval. Unit order and gates are intact.
 2. The gates pass, including build, lint, unit tests and the project's regression suite. The new regression in a
    fix must be discovered and run, and it must keep running on later pull requests.
-3. The AC tests of every unit in this feature and of every finished feature pass, including ui-verify measurements.
+3. All functional AC tests of this feature and every finished feature pass. Select UI-Verify measurements
+   by the [impact rules](#verification-by-impact). Each selected measurement is a required AC check.
    For another feature with a pending follow-up, run the accepted revision's tests until the new delivery lands.
    The follow-up itself must pass all tests required by the revised spec.
 4. Each expected evaluator AC appears exactly once with a passing verdict for this code, made on it or carried
@@ -1094,26 +1132,26 @@ To stay fast with many features:
   pull request builds always runs file by file.
 
 A result belongs to the feature head and project base commits tested together. When the base moves, update the
-branch and require CI on the new combination before merging. A conflict needs a decision on that feature only.
-Never import an open feature branch to resolve it.
+branch and require CI on the new combination before merging. Resolve conflicts within approved contracts,
+then rerun verification. Never import an open feature branch to resolve a conflict.
 
 Opening the pull request does not finish the feature. `next` waits for `check` and all checks required by the
 project base, including required preview and QA checks. In `src/github.js` only `success` counts as passed.
 A required `skipped` or `neutral` result immediately yields `ci-incomplete`, names the check and commit, blocks
-the node and prevents a positive merge decision. Restore the check and rerun it. No code repair is charged.
+the merge and triggers [automatic recovery](#automatic-recovery). No code repair is charged.
 Optional unrelated checks do not acquire authority. Test both branch protection and rulesets.
 
 | CI | `next` says |
 |---|---|
-| running | wait: the CLI asks GitHub (`gh api`) until there is a result. No agent works meanwhile |
-| skipped or neutral | hold for a successful required run on this revision |
-| failed | fix, verify, let the evaluator judge the diff, push to the same pull request |
-| failed after 3 fixes | `blocked`. The CLI counts the failed results on GitHub, so no counter is kept |
-| no result in time, or GitHub does not answer | the human's, and not counted as a failure |
+| running | Monitor GitHub and dispatch other eligible work |
+| skipped or neutral | Restore and rerun the required check automatically on this revision |
+| confirmed product failure | Fix, verify, evaluate the diff and push to the same pull request |
+| failed after 3 fixes | `blocked`. Count confirmed repair attempts across restarts and exclude outages |
+| timeout or service unavailable | Recover and resume automatically without spending a code repair attempt |
 | passed | apply the approved merge policy and return to the resolver |
 
-The wait runs in the foreground, in calls shorter than the shell's time limit: a cloud VM pauses when its session is idle,
-and a background process is lost with it.
+During an active session, use foreground calls shorter than the shell timeout. Persist scheduled wake-ups
+outside the VM so a lost session cannot strand an unattended run.
 
 Not Claude Code's own auto-fix: it needs the Claude GitHub App, knows nothing of the limit, and is not there locally.
 
@@ -1125,10 +1163,10 @@ Use the set that is ready now. Never wait for unfinished branches to join it. Ru
 the included and already merged features. Leave the base and feature branches untouched. Push nothing.
 
 Report the commits tried and any conflict, failed check or skipped check. A skipped combined check holds the
-group and prevents a positive merge decision. After restoring the environment, rerun `godwit together` on the
-same commits. A combined failure needs attention even when each pull request passed alone. Never use this result
-to approve a feature, replace its own CI or satisfy a prerequisite. If a head or the base moves, the result
-applies only to the old combination.
+group and prevents a positive merge decision. Restore the environment and rerun `godwit together` automatically.
+On failure, isolate the conflicting changes, repair within the approved scope and retest the current group.
+Keep independent work running. Never use this result to approve a feature, replace its own CI or satisfy a
+prerequisite. If a head or the base moves, the result applies only to the old combination.
 
 ## Independent verification
 
@@ -1142,9 +1180,97 @@ The following table defines what each layer must establish before an automatic m
 | Evaluator | What did the tests miss? | Every due verdict passes, no faults, blockers, human ACs or open product decisions |
 | UI-Verify | Does the UI match the approved Figma or Penpot design? | All applicable measurements pass at the agreed viewports |
 | External QA | Do browser journeys and API interactions deliver the intended outcome? | Every required scenario passes on the candidate deployment |
-| Regression | Did previously delivered behaviour change? | All finished features' tests and the project's regression gates pass |
+| Regression | Did previously delivered behaviour change? | All functional AC tests, selected visual checks and project regression gates pass |
 | Combined checks | Can the ready features work together? | Successful result for the applicable heads and current base |
 | CI and merger | Is this the exact revision we can land? | All required checks succeeded for the same head, base and approval, with zero skipped cases |
+
+### Verification by impact
+
+The CLI computes the required cases for each stage from the approved policy. CI independently recomputes
+them on the proposed merge. The builder cannot narrow the selection. The merger verifies the expected set,
+the results and the current commits. One trusted result can satisfy several checks of the same fact.
+
+| Check | During each unit | Feature ready to merge | Phase boundary on the merged base |
+|---|---|---|---|
+| Build, lint, types and unit tests | Project gates | All project gates | All project gates |
+| Functional AC tests | Current and earlier units | Entire feature and all finished features | All delivered units |
+| Evaluator | Failed, new, affected and untested ACs | Complete missing verdicts and independently verify the final candidate | Reevaluate repairs and new findings |
+| UI-Verify | Affected screens and states | All affected screens at approved viewports | All approved screens, states and viewports |
+| External QA | No paid suite per intermediate push | Critical journeys, feature cases and impacted regressions | Full browser and API suites |
+| Combined checks | None | When multiple pull requests are ready together | Test the actual merged product |
+| Merge authorization | None | Recheck immediately before each merge | Verify acceptance and regression before advancing |
+
+Required CI still runs on pushes. Reserve deployment-dependent suites for merge candidates. UI-Verify measures
+the approved design as an AC test. The evaluator reads its results and probes uncovered behaviour. External QA
+checks real workflows and persisted state. For login, measure button position at mobile width once, test
+invalid passwords in AC tests, probe unusual inputs in evaluation and follow a valid session to the dashboard
+in QA. Use the same measurements in all reports. A separate deployment measurement is due if its inputs differ.
+
+1. During planning, link ACs and approved cases to routes, components, tokens, assets, API contracts, data
+   models, jobs and user journeys. Record critical journeys and minimum coverage for each risk in the
+   approved policy. Include shared code and consumers outside the build DAG.
+2. For each candidate, trace the actual diff through those dependencies in both the base and candidate,
+   including deletions, renames, migrations, dependencies and configuration. Take the union of the planned
+   scope, actual impact, mandatory checks, risk minimums and prior unresolved failures. Use the strongest
+   applicable requirements when risks overlap.
+3. If any mapping is absent, stale or ambiguous, expand automatically to the full affected suite. If the
+   affected area cannot be bounded, run all applicable suites. A global theme change reaches every consumer.
+   No UI check is due on a proven API-only change with no UI impact. A missing design for an affected view
+   is missing evidence. It cannot be classified as an unaffected view.
+4. Publish a machine-readable list of required case ids, selection reasons, excluded cases with their basis,
+   fallback scope, revisions and costs. Distinguish a check outside the approved scope from a required check
+   that was skipped. Recompute if the head, base, approvals or group changes.
+
+The following examples assume approved automation and isolated test data. Every row retains core CI,
+the evaluator, mandatory critical journeys and the same automatic merge checks.
+
+| Change | UI-Verify | Additional independent QA |
+|---|---|---|
+| Shared design tokens | All consuming views and breakpoints | Representative workflows through affected controls |
+| Static contact page | Page and shared layout | Load, navigate and submit where applicable |
+| Catalogue filters | Listing, empty and error states | Filter, paginate, reload and check API results |
+| Backend search with unchanged UI contract | None if no UI impact is proven | API boundaries, errors and existing clients |
+| Authentication | Sign-in, recovery and protected screens | Session expiry, access denial and account isolation |
+| Payments | Checkout and receipts | Sandbox totals, duplicate submissions, failure and refund paths |
+| Account deletion | Confirmation and resulting states | Disposable accounts, authorization, cancellation and data lifecycle |
+
+Use sandbox integrations for external effects. Verify the absence of unintended side effects. An elevated
+risk increases the automated coverage required for authorization. It never triggers manual visual inspection.
+
+### Evidence reuse
+
+- Match the individual claim and its inputs. Record the issuing identity, originating run, case and AC ids,
+  expected result, relevant lock and policy, test and tool versions, source dependencies, built assets,
+  environment, fixtures and successful output. Include design revision, fonts, browser, state and viewport
+  for UI measurements. Record provenance and the reason for every reuse in the current report.
+- Within the same candidate, share trusted measurements between CI, evaluator and provider reports. Recover
+  completed jobs by run id after interruption. Reuse an earlier evaluator verdict only under the
+  [evaluator rules](#what-the-evaluator-does). Session evidence alone cannot authorize automatic merging.
+- Across commits, only carry forward a deterministic result explicitly allowed by policy when a trusted job
+  proves every relevant input identical. For example, a text change on an isolated help page can preserve a
+  checkout layout measurement. A shared font change invalidates it. Changed, unknown, missing, expired,
+  disputed or untrusted inputs require fresh execution. Never cache a failure as a pass.
+- Always rerun required CI for the current head and base. Never transfer a merge decision, deployment QA
+  result, combined check or phase result to a different candidate. Recompute scope and issue fresh checks
+  for the exact revision. If an optimization cannot prove equivalence, run the check automatically.
+- With parallel workers, prioritize expensive candidate QA at the front of the merge queue. Deduplicate
+  requests for the same candidate and suite, cancel superseded jobs and refresh waiting branches after each
+  merge. If a human or another job advances the base during QA, discard stale deployment results, rebuild
+  and run the selected suites against the new combination.
+
+### Full regression at the phase boundary
+
+After the last delivery lands, bind an isolated deployment to the exact merged base. Run all gates, every
+delivered feature's functional AC tests, all approved visual measurements and the complete end-to-end browser
+and API suites across all phases delivered so far. Include negative paths, integrations and persisted state.
+Run these suites afresh. Neither the PR selection nor a cache of earlier results can narrow this run.
+
+Advancement, release eligibility and final graph success require a complete passing result on that revision.
+If the base moves, schedule a fresh run. A confirmed defect opens a linked repair delivery from the current
+base under the existing authorization. Keep the phase closed to successors, run the normal verification and
+merge loop for the repair, then automatically repeat the full suite. Keep the repair count across follow-ups.
+If a session is lost after the last merge, recover the phase job or start it once. No user action is needed
+between phases or after the final merge.
 
 ### TestSprite as the first provider
 
@@ -1159,7 +1285,9 @@ Proposed policy example for a web project, shown in YAML. This is a design for t
 verification:
   providers:
     - name: ui-verify
-      required: true
+      required: when_applicable
+      scope: affected_views
+      phase_scope: all_approved_views
 
     - name: testsprite
       required: true
@@ -1167,11 +1295,15 @@ verification:
       suites:
         - critical-journeys
         - feature
-        - regression
+        - affected-regression
+      phase_scope: full
 
+  on_unknown_impact: expand_to_full
+  on_invalid_evidence: rerun
   on_failure: repair
-  on_unavailable: block
-  max_retries: 3
+  on_unavailable: recover
+  on_exhaustion: block
+  max_repair_retries: 3
 ```
 
 1. **Plan independently.** Supply the original request, approved business rules, PRD, user journeys and API
@@ -1205,23 +1337,36 @@ to avoid duplicate runs and charges. Keep the deployment trigger separate from t
 waits on itself. See the [testing lifecycle](https://docs.testsprite.com/web-portal/concepts/testing-lifecycle)
 and [review of proposed expectations](https://docs.testsprite.com/web-portal/core/ui/agent-plan).
 
-### When to run and how to recover
+### Automatic recovery
 
-- **Each unit and commit.** Keep the existing local loop and required CI. Run design measurements as AC tests
-  where applicable. Reuse them in evaluation. Avoid running the full paid suite on each intermediate push.
-- **Feature ready for merge.** Run critical journeys, feature scenarios and affected cross-feature regressions
-  on the current preview. Check both UI and API where the journey spans them. For example, submit an order at the
-  shipping threshold, reload it and compare the displayed and persisted totals.
-- **Phase boundary.** Run the full end-to-end regression suite on an isolated deployment of the merged remote
-  base. Store the result against that revision. A failed or missing run blocks phase advancement and release.
-  A repair to merged work gets a follow-up pull request. Recheck the phase on the corrected base.
-- **Confirmed product failure.** Reproduce it, add a failing regression, fix it on the same open pull request,
-  verify, evaluate, redeploy and rerun the required suites. Limit repairs to three retries within the existing CI
-  and time budgets. Share the count across restarts. A fourth failure blocks the delivery.
-- **Unavailable or disputed.** Provider outage, exhausted credits, timeout, invalid credentials, broken fixtures,
-  inconsistent reruns or an ambiguous expectation block that delivery. Never turn an outage into a product fix
-  or retry until green. Restore the environment or resolve the decision and obtain fresh evidence. Independent
-  eligible work can proceed. A person must approve any change of coverage or policy.
+The driver owns recovery. Record the failure class, affected deliveries, candidate, attempts, provider run
+ids, next wake-up and remaining time and cost limits remotely. Release the worker and continue unrelated work.
+A trusted scheduler resumes the pinned run on completion events or timed probes, including after a lost VM.
+Reconcile existing jobs and merges before retrying. Use an idempotency key per candidate, suite and attempt.
+If a response is lost, query the original job before spending again.
+
+| Observation | Automated action |
+|---|---|
+| Unknown impact or invalid cache entry | Widen coverage or execute the check afresh |
+| Missing, skipped, neutral or incomplete required check | Restore the job and obtain a complete successful result for this candidate |
+| Preview unavailable, timeout or provider outage | Probe with bounded backoff, redeploy if needed and resume after health returns |
+| Expired credentials or exhausted credits | Use authorized refresh or wait for an approved reset within budget. Never expand spending or permissions |
+| Broken fixtures or inconsistent outcomes | Recreate the isolated environment, replay the same inputs and diagnose the cause |
+| Disagreeing evaluator and QA results | Compare approved expectations with an independent reproducer. Repair the demonstrated defect and recheck |
+| Confirmed product defect | Capture a failing regression, repair, verify, evaluate, redeploy and rerun all due checks |
+| Changed head, base or approval | Refresh the candidate and apply the [scope rules](#changes-during-a-run) before resuming |
+
+Bound probes and retries by the approved policy, elapsed time and cost. Preserve every attempt. An outage
+uses no product repair rounds. Allow at most three repair retries within the existing CI and time limits.
+A passing retry alone cannot clear a real failure. Require a diagnosed cause and fresh successful evidence
+after correction. Only a preauthorized equivalent provider may substitute for an unavailable one,
+under the same locked cases, data restrictions and evidence requirements.
+
+When recovery is exhausted, retain a machine-readable block and the exact condition that permits resumption.
+Resume automatically on a verified change of condition within the original authorization and remaining budget.
+No retry resets a limit. A genuine missing business rule, revoked permission or exhausted budget requires
+a new decision outside verification. Never ask a person to certify a broken check, weaken coverage, silently
+change a baseline or change `auto` to `manual` as a recovery mechanism.
 
 ### Observation and rollout
 
@@ -1229,8 +1374,12 @@ Measure the baseline and the proposed decision on the same pull requests while p
 provider track confirmed defects that escaped all earlier layers, false positives, inconsistent outcomes on the
 same revision, missed defects found by humans or after merge, duration, credits and cost per delivery. Record
 what would have merged and which check changed that outcome. Agree on acceptable reliability, cost and latency
-before enabling automation. A missed critical defect reopens the rollout decision. Rehearse failure, recovery,
-credential isolation and revocation in a disposable project first.
+before enabling automation. Compare impact selection with full runs on the same candidates. Attribute missed
+cases to selection, reuse or missing coverage. Track automatic recoveries, redundant runs avoided, time lost
+to stale previews and the fraction of authorized graphs completed without intervention. On a selection or
+reuse miss, disable the affected optimization, run full checks and invalidate dependent evidence automatically.
+A missed critical defect reopens the rollout decision. Rehearse failure, recovery, credential isolation
+and revocation in a disposable project first.
 
 ### Production release
 
@@ -1274,7 +1423,7 @@ The preview credentials cannot reach production, and a preview never uses produc
 request's own code.
 
 Require a successful preview when QA depends on it. A reproducible deployment defect enters the repair loop.
-A platform outage blocks verification until service returns. It consumes no code repair attempts.
+A platform outage triggers [automatic recovery](#automatic-recovery). It consumes no code repair attempts.
 
 Proof: in a sample web project without godwit, a pull request gets an address that is updated by a new commit and gone
 after the merge. In one with godwit and `preview` required, a deploy that fails is fixed by the run.
@@ -1311,11 +1460,12 @@ and exit codes. An exit describes who can advance the selected work.
 | Exit | Meaning |
 |---|---|
 | 0 | The selected run reached its handoff or finished. Report open reviews separately from accepted work. |
-| 1 | An automated step remains, including a CI wait, verification or authorized merge |
-| 2 | Work remains but a decision, prerequisite merge, renewed budget or recovery is needed |
+| 1 | An automated step remains, including a scheduled recovery, CI wait, phase regression or authorized merge |
+| 2 | No automated action remains within scope. Report the unmet prerequisite, decision or exhausted limit. |
 
-A feature handed off for manual review can end its own run with 0. If its merge prevents further work in a graph
-run, that run continues with any independent eligible work and then exits 2. A combined failure needs attention. A clean
+An autonomous graph returns 0 only with every authorized delivery merged and the final regression green.
+A feature handed off for manual review in a mixed run can end its own run with 0. If its merge prevents
+further work in a graph run, that run continues with independent eligible work and then exits 2. A clean
 update from the base can preserve evaluator verdicts. CI still runs on the new combination.
 
 ## Moving a run
@@ -1338,6 +1488,10 @@ can cite it. The project states its layers, gates, test roots, commands for one 
 and which checks require a person. Name where ordinary regression tests can be added outside locked AC roots and
 which gate runs them. A rule a tool can check is a gate. A policy fault requires a cited rule.
 An unresolved product finding blocks separately, even if it violates no written rule.
+
+Version the impact mappings, mandatory suites, risk rules, permitted evidence reuse, recovery limits and
+phase checks with the approved project policy. The CLI records the policy revision and the selected case ids
+per candidate. A branch cannot narrow coverage by editing a mapping or relabeling a risk.
 
 Project merge controls start in observation mode. Enabling or disabling automatic merging requires a human-reviewed
 policy change on the project base. Keep this permission separate from the locked build and test commands. A feature
@@ -1466,6 +1620,9 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
    an isolated API target. Update the pull request during a deployment, reject the old target and clean up on close.
 9. **UI and browser feedback.** Add ui-verify to the AC tests for projects with a Figma or Penpot design. The CLI
    and CI run it without tokens. The evaluator reuses those measurements.
+   Change a single view, a shared font and a backend-only route. Check the exact cases selected for each.
+   Remove a mapping and verify automatic expansion to full coverage. Change the viewport, design, fixture or
+   tool revision and prove stale evidence is rejected. Verify that unchanged trusted inputs can be reused.
    Proof: find and fix a design mismatch. Report an off-screen login button by feature id and by pull request
    number with a screenshot. Reproduce at 390 × 844, test the fix, verify it independently and show both images
    and the current preview. Require a human merge on an `auto` feature. A failure to reproduce cannot pass as fixed.
@@ -1473,9 +1630,13 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
     browser journey and API workflow. Plant a defect that passes the original ACs. Capture it on the preview,
     repair it and catch its reintroduction. Reject a modified suite, skipped or missing case, stale deployment,
     unavailable provider, depleted credits and a forged success comment. Show that unrelated work continues.
+    Restore service, expire a preview and lose a provider response. Recover automatically without duplicate
+    submissions. Inject inconsistent outcomes and verify that retries alone cannot clear a failure.
 11. **Auto-merge observation mode.** Compare against human reviews and the step 3 baseline. Report unique defects,
     false alarms, escaped faults, latency and cost. Replay the `rooms` question and required `skipped` and `neutral`
     checks. Each holds the delivery until resolved. Demonstrate that no observation changes the base.
+    Compare selected and full suites on identical commits. Plant a missed dependency and prove the system
+    disables the faulty selection rule, invalidates affected results and runs full verification automatically.
 12. **Controlled automatic merges.** Compare observed decisions with human review outcomes. Test in a disposable
     project with explicit human enablement. Prove the last authorized shared merge unlocks regular work.
     Verify that an automatic regular merge unlocks its dependants only when all their prerequisites have landed.
@@ -1486,16 +1647,22 @@ The earlier observations in step 3 supply the baseline. Repeat them with the ful
     report on either the open pull request or a new follow-up. A fix for a human report, in the UI or not, waits
     for a human merge on an `auto` feature, including after a restart. Leave projects in observation mode until
     their owners opt in.
-13. **Autonomous graph completion.** Run two authorized phases without a human between them. Confirm every
-    merge remotely before scheduling dependants. Run the full phase suite before advancing. Inject a phase
-    regression, lose the session, repair and resume without duplicating merges or skipping checks. Show that
-    an unrelated manual decision leaves eligible work free and that feature and phase scopes stop at their limits.
+13. **Autonomous graph completion.** Start two fully authorized phases once. Include shared work, a dependency,
+    an existing feature's follow-up and a high-risk sandbox workflow. Confirm every merge remotely before
+    scheduling dependants. Lose the driver, interrupt a provider and move the base during verification.
+    Inject a regression caught only at the phase boundary. Prove automatic repair, merge and full rerun
+    before the second phase opens. Kill the session after the final merge and recover the final suite.
+    Require zero manual tests, review approvals, merge clicks or user restarts after launch. Verify complete
+    evidence, no duplicate merges and no success before the final passing result. Separately exhaust the
+    recovery budget and prove the affected work stays blocked without a manual bypass. Test mixed runs
+    separately for manual gates, independent progress and feature and phase scope limits.
 14. **Parallel execution.** Run the [bookings variant](#a-feature-that-needs-two-merges) with limits of 1 and 3.
     Prove the same dependency rules and deterministic choice among ready nodes at both limits. At 3, hold
     contact open and start bookings as soon as its two prerequisites merge. Verify the worker cap, isolated
     worktrees, exclusive resources and correct budget accounting. Race two claims, lose a worker and restart
     the driver. Prove there is only one writer per feature and no duplicate pull request. Race two eligible
     merges, move the base and verify each merge is serialized and rechecked against the current commits.
+    Track paid QA submissions and show that obsolete previews cannot pass or trigger duplicate charges.
 15. **Separate release safeguards.** Exercise post-deployment health checks, automatic rollback and recovery
     verification in staging. Demonstrate that merge permission alone cannot deploy to production.
 
