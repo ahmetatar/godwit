@@ -63,7 +63,9 @@ test('a request on a shipped product goes from the words to a pull request that 
   assert.equal(turn(), 'uncompared 1');
   assert.match(next(), /else: favorites\n[\s\S]*else: price-alerts\n/);
   ok(compare('favorites', 'S-02', 'E-02'));
-  assert.equal(compare('price-alerts', 'S-02', 'E-03', { findings: [{ kind: 'gap', about: ['AC-01'], question: 'Is a drop of one cent told?' }] }).code, 2);
+  assert.equal(compare('price-alerts', 'S-02', 'E-03', { findings: [{ kind: 'gap', about: ['AC-01'], question: 'Is a drop of one cent told?' }], faults: [{ ac: 'AC-01', what: 'The test knows no price.' }] }).code, 2);
+  assert.equal(turn(), 'faulty 1'); // what the planner can do by itself comes before the human
+  p.write('test/acceptance/price-alerts/all.sh', `${p.read('test/acceptance/price-alerts/all.sh')}# 10 to 9\n`);
   assert.equal(turn(), 'open 2');
   p.write(INTENT, `${p.read(INTENT)}\n${source('S-03', 'Yes, any drop.', 'F-price-alerts-1')}\n`);
   assert.equal(turn(), 'unread 1');

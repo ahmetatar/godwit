@@ -78,6 +78,20 @@ const specWith = (units) => doc({
   }),
 });
 
+/** The start of what stands above the quote: the questions that the words answer, when no finding of the reviewer asked them. */
+const ASKED = '**Asked:**';
+/** The body of a source as { asked, words }: words is a quote without its marks, asked null when nothing was asked. */
+function saidIn(md) {
+  const lines = md.split('\n');
+  const start = lines[0].startsWith(ASKED) ? lines.findIndex((l) => l.startsWith('>')) : 0;
+  const [above, quoted] = start < 0 ? [lines, []] : [lines.slice(0, start), lines.slice(start)];
+  return {
+    isQuote: quoted.length > 0 && quoted.every((l) => l.startsWith('>')),
+    asked: above.join('\n').slice(ASKED.length).trim() || null,
+    words: quoted.map((l) => l.replace(/^> ?/, '')).join('\n').trim(),
+  };
+}
+
 /** What the human said. `Settles` names the findings of the reviewer that the words answer. */
 const SOURCES = repeat(section({
   heading: heading(3, { id: token(SOURCE_ID), title: text({ example: 'The request' }) }),
@@ -86,7 +100,7 @@ const SOURCES = repeat(section({
     Settles: ids(FINDING_ID).optional(),
   }),
   body: prose({ example: '> Shipping is free at 500 TL and above.' }),
-  check: ({ body }) => (body.md.split('\n').every((l) => l.startsWith('>')) ? [] : ['give the words as a quote and nothing else: every line starts with `>`']),
+  check: ({ body }) => (saidIn(body.md).isQuote ? [] : ['give the words as a quote and nothing else: every line starts with `>`. Questions that they answer go above it, after `**Asked:**`']),
   example: { id: 'S-01', title: 'The request', From: 'the human, on 2027-01-02, asking for the feature', body: '> Shipping is free at 500 TL and above.' },
 }), { min: 1 });
 
@@ -109,6 +123,10 @@ const REVIEW = doc({
     'Where the criteria come from': repeat(section({
       heading: heading(3, { id: token(AC_ID) }),
       fields: fields({ From: ids(SOURCE_ID), Covers: ids(EXPECTED_ID).optional(), Result: text() }),
+    })).optional(),
+    'To correct': repeat(section({
+      heading: heading(3, { id: token(AC_ID) }),
+      fields: fields({ What: text() }),
     })).optional(),
     Record: fields({ Read: ids(SOURCE_ID).optional(), Sources: token().optional(), Draft: token().optional(), Basis: token().optional(), Seal: token() }),
   }),
@@ -151,7 +169,12 @@ export const SCHEMAS = {
 /** A spec as it is read: those approved before Units was a section do not have it, and godwit lock asks new ones for it. */
 const READ = { ...SCHEMAS, spec: specWith(UNITS.optional()), review: REVIEW };
 
-const card = (kind) => tmd.card(SCHEMAS[kind], { name: kind });
+/** What the structure alone does not say. */
+const NOTES = {
+  intent: '\n## Words that answer questions\n\nWhen the words make no sense without what was asked, put that above the quote as the human got it, suggestions too, after `**Asked:**`. The quote holds the human\'s words alone. A question of the reviewer needs none of this: name it in **Settles:**.\n\n```markdown\n**Asked:** 1. Is the limit before tax? Suggested: yes.\n\n> Yes, as you suggest.\n```',
+};
+
+const card = (kind) => tmd.card(SCHEMAS[kind], { name: kind }) + (NOTES[kind] ?? '');
 export { card as formatCard };
 
 function read(kind, source) {
@@ -177,13 +200,15 @@ export function parseArchitecture(source) {
 
 export const parseDecisions = (source) => ({ errors: read('decisions', source).errors });
 
-/** intent.md: { errors, sources }; `words` is a quote without its marks. */
+/** intent.md: { errors, sources }; `asked`: the questions that the words answer, if any. */
 export function parseIntent(source) {
   const { value, errors } = read('intent', source);
   if (errors.length) return { errors };
-  const sources = value.Sources.map((s) => ({
-    id: s.id, title: s.title.md, from: s.From.md, settles: s.Settles ?? [], words: s.body.md.replace(/^> ?/gm, '').trim(),
-  }));
+  const sources = value.Sources.map((s) => {
+    const { asked, words } = saidIn(s.body.md);
+    // without a question there is no such key, so that what was read before there were any still has the same hash
+    return { id: s.id, title: s.title.md, from: s.From.md, settles: s.Settles ?? [], words, ...(asked && { asked }) };
+  });
   const known = sources.map((s) => s.id);
   errors.push(
     ...known.filter((id, i) => known.indexOf(id) !== i).map((id) => `more than one source is called ${id}`),
@@ -192,7 +217,7 @@ export function parseIntent(source) {
   return { errors, sources };
 }
 
-/** review.md: { errors, findings, expected, leftOut, criteria, read, sources, draft, basis, seal }. */
+/** review.md: { errors, findings, expected, leftOut, criteria, faults, read, sources, draft, basis, seal }. */
 export function parseReview(source) {
   const { value, errors } = read('review', source);
   if (errors.length) return { errors };
@@ -203,6 +228,7 @@ export function parseReview(source) {
     expected: (value['Expected behaviour'] ?? []).map((e) => ({ id: e.id, title: e.title.md, from: e.From, examples: e.Examples.md })),
     leftOut: (value['Left out'] ?? []).map((l) => ({ expected: l.id, by: l.By, why: l.Why.md })),
     criteria: (value['Where the criteria come from'] ?? []).map((c) => ({ ac: c.id, from: c.From, covers: c.Covers ?? [], result: c.Result.md })),
+    faults: (value['To correct'] ?? []).map((f) => ({ ac: f.id, what: f.What.md })),
     read: Read, sources: Sources, draft: Draft, basis: Basis, seal: Seal,
   };
 }

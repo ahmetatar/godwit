@@ -24,10 +24,12 @@ answers during a run.
    | Something several new features need and nothing accepted gives | the smallest shared feature, in this plan |
 
    When a sentence goes anywhere but this plan, show the human the table and wait for their yes. Only what this plan is for goes on.
-4. **Keep the words.** Add them to `docs/features/intent.md`, word for word, under the id the brief gave.
+4. **Keep the words.** Add them to `docs/features/intent.md`, word for word, under the id the brief gave. Words that answer questions
+   of yours get those questions above the quote, as `godwit card intent` shows. Never put words of yours in the quote.
 5. Run `godwit next --plan` and take the steps it prints, until it does not exit 1. It names the reviewer's turns, the locks, the
-   commits, the pull request and the wait for CI. On 2 give the human its questions, all at once and as they are worded. On 0 give
-   them the address of the pull request and what it prints for them, and end.
+   commits, the pull request and the wait for CI. On 2 give the human its questions, all at once, in their
+   language and asking the same thing; you may say what the draft does now. On 0 give them the address of the pull request and what
+   it prints for them, and end.
 
 ## The draft, when `next` asks for it
 

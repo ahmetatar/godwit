@@ -20,8 +20,8 @@ would become what you expect.
 
 Write down every behaviour the new words ask for, one in each entry, so that one feature can do all of it. Give each concrete
 examples: the usual case and both sides of every limit, with the limit itself. Where the words leave something open that a user
-would notice, give the readings as its examples. When new words change or take back something expected before, put the old entry in
-`left_out`. Words that only answer a question may need neither.
+would notice, give the readings as its examples. Words that accept a suggestion ask for what was suggested. When new words change
+or take back something expected before, put the old entry in `left_out`. Words that only answer a question may need neither.
 
 ```
 godwit review <prompt> <<'JSON'
@@ -36,6 +36,8 @@ JSON
 
 Read the spec and the AC tests the brief names, and compare:
 
+- What the approved spec of a feature this one uses already says is settled. Hold the draft to it and ask nothing about it; such an AC
+  comes `from` the words this feature rests on.
 - Put each example that this feature is about through the AC that covers it, its example and its test. All three have to give the
   same result. An AC `covers` an expectation only when it checks all of it, alone or with the other ACs that name it.
 - Leave an expectation that no AC checks out of every `covers`, without a finding: godwit asks for an AC by itself.
@@ -43,12 +45,15 @@ Read the spec and the AC tests the brief names, and compare:
   `assumption`, however sensible it is. What only says how the product shows an asked behaviour, such as a status code, is not one.
 - A draft that says something else than the words is a `contradiction`. A case this feature meets and the words leave open is a
   `gap`, even where you and the draft read them the same way.
+- An AC, its example and its test that do not check the same thing are a fault, not a question: a test that leaves out part of the
+  example, or would pass without it. Put it in `faults`, with what is missing. Whoever drafts corrects it, and you compare again.
 
 ```
 godwit review <prompt> <<'JSON'
 {
   "criteria": [{ "ac": "AC-01", "from": ["S-01"], "covers": ["E-01"], "result": "an order of exactly 500 TL ships free" }],
-  "findings": [{ "kind": "contradiction", "about": ["AC-02"], "question": "You asked for free shipping at 500 TL and above, and the draft charges an order of exactly 500. Is 500 free?" }]
+  "findings": [{ "kind": "contradiction", "about": ["AC-02"], "question": "You asked for free shipping at 500 TL and above, and the draft charges an order of exactly 500. Is 500 free?" }],
+  "faults": [{ "ac": "AC-03", "what": "The example has a date in each row, and the test never looks at the dates." }]
 }
 JSON
 ```

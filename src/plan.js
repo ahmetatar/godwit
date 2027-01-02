@@ -6,7 +6,7 @@ import { parseSpec } from './docs.js';
 import { branchesOf, changedFiles, commitOf, conflicted, currentBranch, dirtyPaths, fetchBranches, forkPoint, git, isAncestor, push, readAllAt, readAt } from './git.js';
 import { checksOn, createPull, failureLog, openPull, requiredChecks, slugOf, updatePull } from './github.js';
 import { parseGraph, placeProblems } from './graph.js';
-import { coverageOf, draftFiles, nextSource, sourcesOf, standing, stepFor, uncovered, unsettled, wordsAt } from './intent.js';
+import { coverageOf, draftFiles, faultsIn, nextSource, sourcesOf, standing, stepFor, uncovered, unsettled, wordsAt } from './intent.js';
 import { inside, isLocked, lockProblemsOf } from './lock.js';
 import { CI_PATIENCE, brokenBase } from './next.js';
 import { some } from './order.js';
@@ -176,6 +176,8 @@ export function planStep(project) {
   const found = due.map(({ id }) => ({ id, ...standing(words, id, draftFiles(project, id)) }));
   const unread = found.filter((f) => ['unread', 'uncompared'].includes(f.state));
   if (unread.length) return agent('uncompared', unread.flatMap((f) => f.reasons), unread.flatMap((f) => stepFor(f.id, f.state)));
+  const faulty = due.map(({ id }) => ({ id, reasons: faultsIn(words, id, draftFiles(project, id)) })).filter((f) => f.reasons.length);
+  if (faulty.length) return agent('faulty', faulty.flatMap((f) => f.reasons), faulty.flatMap((f) => stepFor(f.id, 'faulty')));
   const open = found.filter((f) => f.state === 'open');
   if (open.length) return human('open', open.flatMap((f) => f.reasons), stepFor(null, 'open'));
   const unclear = [
@@ -341,7 +343,7 @@ function askedPart(project) {
   const isNew = (id) => fresh.some((s) => s.id === id);
   if (!fresh.length) return [];
   const questions = new Map([...words.reviews.values()].flatMap((r) => r.findings.map((f) => [f.id, f.question])));
-  const quote = (s) => [`### ${s.id} ${s.title}`, ...s.settles.map((f) => `You were asked: ${questions.get(f)}`), s.words.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')].join('\n\n');
+  const quote = (s) => [`### ${s.id} ${s.title}`, ...s.settles.map((f) => `You were asked: ${questions.get(f)}`), ...(s.asked ? [`You were asked:\n\n${s.asked}`] : []), s.words.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n')].join('\n\n');
   const done = coverageOf(words).filter((e) => e.from.some(isNew))
     .map((e) => `| ${e.id} ${cell(e.title)}. ${cell(e.examples)} | ${e.leftOut ? `left out by ${e.leftOut.by}: ${cell(e.leftOut.why)}` : cell(e.by.map(({ id, acs }) => `${id}: ${acs.join(', ')}`).join('; '))} |`);
   return [`## What you asked for\n\n${fresh.map(quote).join('\n\n')}`, ...(done.length ? [`| What is expected from that | Done by |\n|---|---|\n${done.join('\n')}`] : [])];

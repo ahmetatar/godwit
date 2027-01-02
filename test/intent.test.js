@@ -348,3 +348,31 @@ test('a feature approved before the words were kept is locked and changed withou
   p.write(SPEC, spec([ac(1, 'Large orders ship free', 'an order of 600 ships free'), PAID]));
   ok(p.godwit(['change', 'shipping'], { input: 'Make it free from 600.' }));
 });
+
+test('questions that the words answer stand above the quote, and are approved with it', () => {
+  const answered = (asked, words) => `${p.read(INTENT)}\n### \`S-02\` The answers\n\n- **From:** the human\n\n${asked}\n\n> ${words}\n`;
+  const before = p.read(INTENT);
+  p.write(INTENT, answered('Planner: 1. Is the limit before tax?', 'As you suggest.'));
+  refusesLock(/every line starts with `>`/);
+  p.write(INTENT, before);
+  p.write(INTENT, answered('**Asked:** Two things:\n\n1. Is the limit before tax? Suggested: yes.\n2. Do members pay? Suggested: yes.', 'As you suggest.'));
+  const words = p.read(INTENT);
+  assert.match(brief().out, /They were asked:\n\nTwo things:\n\n1\. Is the limit[^\n]*\n2\. Do members[^\n]*\n\n> As you suggest\./);
+  ok(review({ expected: [...expected, { title: 'The limit is before tax', from: ['S-02'], examples: '500 before tax ships free' }] }));
+  p.write(INTENT, words.replace('before tax? Suggested: yes', 'before tax? Suggested: no'));
+  refusesLock(/words that were read were changed or removed \(S-01, S-02\)/);
+});
+
+test('a test that does not check what its AC says goes back to the draft, not to the human', () => {
+  ok(review({ expected }));
+  const fault = { ac: 'AC-02', what: 'The test never looks at 499.99.' };
+  assert.match(review({ criteria, faults: [{ ...fault, ac: 'AC-09' }] }).err, /faults: there is no AC-09/);
+  const r = review({ criteria, faults: [fault] });
+  assert.equal(r.code, 1, r.all);
+  assert.match(r.out, /shipping: faulty\n- shipping: AC-02: The test never looks at 499\.99\.\n- Correct the draft/);
+  refusesLock(/AC-02: The test never looks/);
+  p.write(TEST, 'true # 499.99\n');
+  refusesLock(/changed since they were compared/);
+  ok(review({ criteria }));
+  ok(lock());
+});
